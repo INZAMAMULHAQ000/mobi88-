@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'my_apartments_screen.dart';
 import 'my_rooms_screen.dart';
+import 'my_guests_screen.dart';
 
 void main() {
   runApp(const ApartmentMgmtApp());
@@ -40,6 +41,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
   late final List<_DashboardSection> _sections;
   late final MyApartmentsController _apartmentsController;
   late final MyRoomsController _roomsController;
+  late final MyGuestsController _guestsController;
 
   @override
   void initState() {
@@ -102,6 +104,61 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
         notes: 'Deep clean scheduled 3 PM',
       ),
     ]);
+    _guestsController = MyGuestsController(seed: [
+      Guest(
+        id: 'guest-001',
+        fullName: 'Amina Yusuf',
+        apartment: 'Victoria Island Suites',
+        phoneNumber: '+234 803 123 4567',
+        email: 'amina.yusuf@example.com',
+        contractStart: DateTime.now().subtract(const Duration(days: 120)),
+        contractEnd: DateTime.now().add(const Duration(days: 245)),
+        monthlyRent: 650000,
+        securityDeposit: 650000,
+        documents: [
+          GuestDocument(
+            id: 'doc-001',
+            title: 'Signed tenancy agreement',
+            uploadedAt: DateTime.now().subtract(Duration(days: 120)),
+            fileName: 'signed-tenancy-agreement.pdf',
+            fileExtension: 'pdf',
+            fileSize: 256000,
+            note: 'Expires with contract',
+          ),
+        ],
+        payments: [
+          PaymentRecord(
+            id: 'pay-001',
+            amount: 650000,
+            paidAt: DateTime.now().subtract(Duration(days: 30)),
+            method: 'Bank transfer',
+            reference: 'INV-0123',
+          ),
+        ],
+        notes: 'Prefers monthly reminders via WhatsApp.',
+      ),
+      Guest(
+        id: 'guest-002',
+        fullName: 'John Obi',
+        apartment: 'Palm Grove Residences',
+        phoneNumber: '+234 809 555 2211',
+        contractStart: DateTime.now().subtract(const Duration(days: 280)),
+        contractEnd: DateTime.now().add(const Duration(days: 80)),
+        monthlyRent: 450000,
+        securityDeposit: 450000,
+        documents: const [],
+        payments: [
+          PaymentRecord(
+            id: 'pay-002',
+            amount: 450000,
+            paidAt: DateTime.now().subtract(Duration(days: 20)),
+            method: 'POS payment',
+          ),
+        ],
+        notes: 'Has outstanding utility bills to settle.',
+      ),
+    ]);
+
     _sections = [
       _DashboardSection(
         title: 'My Apartments',
@@ -155,6 +212,15 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
       return;
     }
 
+    if (section.title == 'My Guests') {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MyGuestsScreen(controller: _guestsController),
+        ),
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -170,6 +236,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
   void dispose() {
     _apartmentsController.dispose();
     _roomsController.dispose();
+    _guestsController.dispose();
     super.dispose();
   }
 
@@ -237,7 +304,7 @@ class _DashboardHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Inzamam Appartments',
+                  'ZAM - Apps',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),

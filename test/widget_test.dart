@@ -13,7 +13,7 @@ void main() {
   testWidgets('Dashboard loads key sections', (WidgetTester tester) async {
     await tester.pumpWidget(const ApartmentMgmtApp());
 
-    expect(find.text('Inzamam Appartments'), findsOneWidget);
+    expect(find.text('ZAM - Apps'), findsOneWidget);
     expect(find.text('My Apartments'), findsOneWidget);
     expect(find.text('My Guests'), findsOneWidget);
   });
