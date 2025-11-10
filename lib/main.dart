@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'my_apartments_screen.dart';
+import 'my_rooms_screen.dart';
 
 void main() {
   runApp(const ApartmentMgmtApp());
@@ -38,6 +39,7 @@ class ManagementDashboard extends StatefulWidget {
 class _ManagementDashboardState extends State<ManagementDashboard> {
   late final List<_DashboardSection> _sections;
   late final MyApartmentsController _apartmentsController;
+  late final MyRoomsController _roomsController;
 
   @override
   void initState() {
@@ -69,6 +71,35 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
         monthlyRent: 320000,
         status: ApartmentStatus.maintenance,
         notes: 'Deep cleaning in progress',
+      ),
+    ]);
+    _roomsController = MyRoomsController(seed: const [
+      Room(
+        id: 'room-101',
+        name: 'Executive Suite 101',
+        floor: '10',
+        capacity: 2,
+        nightlyRate: 95000,
+        status: RoomStatus.occupied,
+        notes: 'VIP guest checkout on Friday',
+      ),
+      Room(
+        id: 'room-205',
+        name: 'Deluxe Room 205',
+        floor: '12',
+        capacity: 3,
+        nightlyRate: 62000,
+        status: RoomStatus.ready,
+        notes: 'Welcome basket prepared',
+      ),
+      Room(
+        id: 'room-308',
+        name: 'Standard Room 308',
+        floor: 'Executive Wing',
+        capacity: 1,
+        nightlyRate: 45000,
+        status: RoomStatus.cleaning,
+        notes: 'Deep clean scheduled 3 PM',
       ),
     ]);
     _sections = [
@@ -115,6 +146,15 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
       return;
     }
 
+    if (section.title == 'My Rooms') {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MyRoomsScreen(controller: _roomsController),
+        ),
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -129,6 +169,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
   @override
   void dispose() {
     _apartmentsController.dispose();
+    _roomsController.dispose();
     super.dispose();
   }
 
