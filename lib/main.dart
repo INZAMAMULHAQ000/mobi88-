@@ -242,6 +242,44 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
+
+    final int crossAxisCount = width >= 1200
+        ? 4
+        : width >= 900
+            ? 3
+            : width >= 600
+                ? 2
+                : 1;
+    final double horizontalPadding = width < 600 ? 16 : 20;
+    final double crossAxisSpacing = crossAxisCount == 1 ? 0 : 16;
+    const double mainAxisSpacing = 16;
+
+    double availableWidth = width - (horizontalPadding * 2);
+    if (availableWidth <= 0) {
+      availableWidth = width;
+    }
+
+    final double totalSpacing = crossAxisSpacing * (crossAxisCount - 1);
+    double cardWidth = (availableWidth - totalSpacing) / crossAxisCount;
+    if (cardWidth <= 0) {
+      cardWidth = width / crossAxisCount;
+    }
+
+    final double desiredHeight = crossAxisCount == 1
+        ? 260
+        : crossAxisCount == 2
+            ? 240
+            : 220;
+
+    double childAspectRatio = cardWidth / desiredHeight;
+    if (childAspectRatio < 0.85) {
+      childAspectRatio = 0.85;
+    } else if (childAspectRatio > 1.35) {
+      childAspectRatio = 1.35;
+    }
+
     return Scaffold(
       body: SafeArea(
         child: CustomScrollView(
@@ -250,13 +288,16 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
               child: _DashboardHeader(sections: _sections),
             ),
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPadding,
+                vertical: 12,
+              ),
               sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 16,
-                  crossAxisSpacing: 16,
-                  childAspectRatio: 1.05,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  mainAxisSpacing: mainAxisSpacing,
+                  crossAxisSpacing: crossAxisSpacing,
+                  childAspectRatio: childAspectRatio,
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, index) => _DashboardCard(
@@ -360,31 +401,73 @@ class _QuickStatsRow extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _StatChip(
-              label: 'Active Sections',
-              value: '$totalSections',
-              icon: Icons.dashboard_customize,
-              background: const Color(0xFFEEFCEF),
-              iconColor: const Color(0xFF2D6A4F),
-            ),
-            _StatChip(
-              label: 'New Alerts',
-              value: '3',
-              icon: Icons.notifications_active,
-              background: const Color(0xFFFFF4E6),
-              iconColor: const Color(0xFFD97706),
-            ),
-            _StatChip(
-              label: 'Occupancy',
-              value: '92%',
-              icon: Icons.trending_up,
-              background: const Color(0xFFE9F1FF),
-              iconColor: const Color(0xFF1D4ED8),
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final statChips = [
+              _StatChip(
+                label: 'Active Sections',
+                value: '$totalSections',
+                icon: Icons.dashboard_customize,
+                background: const Color(0xFFEEFCEF),
+                iconColor: const Color(0xFF2D6A4F),
+              ),
+              _StatChip(
+                label: 'New Alerts',
+                value: '3',
+                icon: Icons.notifications_active,
+                background: const Color(0xFFFFF4E6),
+                iconColor: const Color(0xFFD97706),
+              ),
+              _StatChip(
+                label: 'Occupancy',
+                value: '92%',
+                icon: Icons.trending_up,
+                background: const Color(0xFFE9F1FF),
+                iconColor: const Color(0xFF1D4ED8),
+              ),
+            ];
+
+            final maxWidth = constraints.maxWidth;
+
+            if (maxWidth >= 720) {
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(child: statChips[0]),
+                  const SizedBox(width: 16),
+                  Expanded(child: statChips[1]),
+                  const SizedBox(width: 16),
+                  Expanded(child: statChips[2]),
+                ],
+              );
+            }
+
+            if (maxWidth >= 480) {
+              final double itemWidth = (maxWidth - 16) / 2;
+              return Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: statChips
+                    .map(
+                      (chip) => SizedBox(
+                        width: itemWidth,
+                        child: chip,
+                      ),
+                    )
+                    .toList(),
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < statChips.length; i++) ...[
+                  SizedBox(width: double.infinity, child: statChips[i]),
+                  if (i != statChips.length - 1) const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );

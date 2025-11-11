@@ -1,8 +1,12 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 
 const Object _guestDocumentUnset = Object();
 const List<String> _allowedDocumentExtensions = [
@@ -1193,6 +1197,62 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     }
   }
 
+  Future<void> _viewDocument(BuildContext context, GuestDocument document) async {
+    if (!context.mounted) {
+      return;
+    }
+
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Document preview is not supported on web yet.')),
+      );
+      return;
+    }
+
+    try {
+      final existingPath = document.filePath;
+      if (existingPath != null && existingPath.isNotEmpty) {
+        final existingFile = File(existingPath);
+        if (await existingFile.exists()) {
+          final result = await OpenFilex.open(existingFile.path);
+          if (result.type != ResultType.done && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Could not open file: ${result.message ?? 'Unknown error'}')),
+            );
+          }
+          return;
+        }
+      }
+
+      final fileBytes = document.fileBytes;
+      if (fileBytes == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Document file is not available. Try re-uploading it.')),
+        );
+        return;
+      }
+
+      final tempDir = await getTemporaryDirectory();
+      final sanitizedName = document.fileName.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+      final tempFile = File('${tempDir.path}/${document.id}_$sanitizedName');
+      await tempFile.writeAsBytes(fileBytes, flush: true);
+
+      final result = await OpenFilex.open(tempFile.path);
+      if (result.type != ResultType.done && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open file: ${result.message ?? 'Unknown error'}')),
+        );
+      }
+    } catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open document: $error')),
+      );
+    }
+  }
+
   Future<void> _addPayment(BuildContext context, Guest guest) async {
     final result = await showDialog<_PaymentDraft>(
       context: context,
@@ -1471,9 +1531,15 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                           Text(document.note!),
                                       ],
                                     ),
+                                    onTap: () => _viewDocument(context, document),
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        IconButton(
+                                          tooltip: 'View',
+                                          onPressed: () => _viewDocument(context, document),
+                                          icon: const Icon(Icons.visibility_outlined),
+                                        ),
                                         IconButton(
                                           tooltip: 'Edit',
                                           onPressed: () => _editDocument(context, guest, document),
