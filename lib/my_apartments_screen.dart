@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 enum ApartmentStatus { available, occupied, maintenance }
@@ -65,32 +66,130 @@ class Apartment {
   }
 }
 
-class MyApartmentsController extends ChangeNotifier {
-  MyApartmentsController({List<Apartment>? seed}) {
-    _apartments = List.of(seed ?? const []);
+abstract class ApartmentsRepository {
+  const ApartmentsRepository();
+
+  static final ApartmentsRepository instance =
+      FirestoreApartmentsRepository(FirebaseFirestore.instance);
+
+  Future<List<Apartment>> fetchApartments();
+  Future<void> createApartment(Apartment apartment);
+  Future<void> updateApartment(Apartment apartment);
+  Future<void> deleteApartment(String id);
+}
+
+class FirestoreApartmentsRepository implements ApartmentsRepository {
+  FirestoreApartmentsRepository(this._firestore);
+
+  final FirebaseFirestore _firestore;
+
+  CollectionReference<Map<String, dynamic>> get _collection =>
+      _firestore.collection('apartments');
+
+  @override
+  Future<List<Apartment>> fetchApartments() async {
+    final snapshot = await _collection.orderBy('name').get();
+    return snapshot.docs
+        .map(_fromDocument)
+        .whereType<Apartment>()
+        .toList(growable: false);
   }
 
+  @override
+  Future<void> createApartment(Apartment apartment) async {
+    await _collection.doc(apartment.id).set(_toDocument(apartment));
+  }
+
+  @override
+  Future<void> updateApartment(Apartment apartment) async {
+    await _collection.doc(apartment.id).set(_toDocument(apartment));
+  }
+
+  @override
+  Future<void> deleteApartment(String id) async {
+    await _collection.doc(id).delete();
+  }
+
+  Map<String, dynamic> _toDocument(Apartment apartment) {
+    return {
+      'name': apartment.name,
+      'address': apartment.address,
+      'bedrooms': apartment.bedrooms,
+      'monthlyRent': apartment.monthlyRent,
+      'status': apartment.status.name,
+      'notes': apartment.notes,
+    };
+  }
+
+  Apartment? _fromDocument(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    if (data == null) {
+      return null;
+    }
+
+    final statusName = data['status'] as String?;
+    final status = ApartmentStatus.values.firstWhere(
+      (value) => value.name == statusName,
+      orElse: () => ApartmentStatus.available,
+    );
+
+    return Apartment(
+      id: doc.id,
+      name: (data['name'] as String?) ?? 'Unnamed apartment',
+      address: (data['address'] as String?) ?? 'Unknown address',
+      bedrooms: (data['bedrooms'] as num?)?.toInt() ?? 0,
+      monthlyRent: (data['monthlyRent'] as num?)?.toDouble() ?? 0,
+      status: status,
+      notes: data['notes'] as String?,
+    );
+  }
+}
+
+class MyApartmentsController extends ChangeNotifier {
+  MyApartmentsController({List<Apartment>? seed, ApartmentsRepository? repository})
+      : _repository = repository ?? ApartmentsRepository.instance {
+    _apartments = List.of(seed ?? const []);
+    _init();
+  }
+
+  final ApartmentsRepository _repository;
   late final List<Apartment> _apartments;
 
   List<Apartment> get apartments => List.unmodifiable(_apartments);
 
-  void addApartment(Apartment apartment) {
-    _apartments.add(apartment);
-    notifyListeners();
+  Future<void> _init() async {
+    try {
+      final fetched = await _repository.fetchApartments();
+      _apartments
+        ..clear()
+        ..addAll(fetched);
+      notifyListeners();
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load apartments from repository: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
   }
 
-  void updateApartment(String id, Apartment updatedApartment) {
+  Future<void> addApartment(Apartment apartment) async {
+    _apartments.add(apartment);
+    notifyListeners();
+    await _repository.createApartment(apartment);
+  }
+
+  Future<void> updateApartment(String id, Apartment updatedApartment) async {
     final index = _apartments.indexWhere((apartment) => apartment.id == id);
     if (index == -1) {
       return;
     }
     _apartments[index] = updatedApartment;
     notifyListeners();
+    await _repository.updateApartment(updatedApartment);
   }
 
-  void removeApartment(String id) {
+  Future<void> removeApartment(String id) async {
     _apartments.removeWhere((apartment) => apartment.id == id);
     notifyListeners();
+    await _repository.deleteApartment(id);
   }
 }
 
@@ -136,7 +235,7 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
     );
 
-    widget.controller.addApartment(apartment);
+    await widget.controller.addApartment(apartment);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Apartment created')),
@@ -168,10 +267,12 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
     );
 
-    widget.controller.updateApartment(apartment.id, updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Apartment updated')),
-    );
+    await widget.controller.updateApartment(apartment.id, updated);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Apartment updated')),
+      );
+    }
   }
 
   Future<void> _confirmDeleteApartment(Apartment apartment) async {
@@ -198,10 +299,12 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      widget.controller.removeApartment(apartment.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Apartment deleted')),
-      );
+      await widget.controller.removeApartment(apartment.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Apartment deleted')),
+        );
+      }
     }
   }
 

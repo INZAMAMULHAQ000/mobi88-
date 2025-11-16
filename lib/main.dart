@@ -1,15 +1,23 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
+
+import 'package:firebase_core/firebase_core.dart';
 
 import 'my_apartments_screen.dart';
 import 'my_rooms_screen.dart';
 import 'my_guests_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   runApp(const ApartmentMgmtApp());
 }
 
 class ApartmentMgmtApp extends StatelessWidget {
-  const ApartmentMgmtApp({super.key});
+  const ApartmentMgmtApp({super.key, this.apartmentsRepository});
+
+  final ApartmentsRepository? apartmentsRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -25,13 +33,15 @@ class ApartmentMgmtApp extends StatelessWidget {
               displayColor: const Color(0xFF1B1F3B),
             ),
       ),
-      home: const ManagementDashboard(),
+      home: ManagementDashboard(apartmentsRepository: apartmentsRepository),
     );
   }
 }
 
 class ManagementDashboard extends StatefulWidget {
-  const ManagementDashboard({super.key});
+  const ManagementDashboard({super.key, this.apartmentsRepository});
+
+  final ApartmentsRepository? apartmentsRepository;
 
   @override
   State<ManagementDashboard> createState() => _ManagementDashboardState();
@@ -46,118 +56,125 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
   @override
   void initState() {
     super.initState();
-    _apartmentsController = MyApartmentsController(seed: const [
-      Apartment(
-        id: 'apt-001',
-        name: 'Victoria Island Suites',
-        address: '12 Admiralty Way, Lekki Phase 1',
-        bedrooms: 3,
-        monthlyRent: 650000,
-        status: ApartmentStatus.occupied,
-        notes: 'Renewal due December 15th',
-      ),
-      Apartment(
-        id: 'apt-002',
-        name: 'Palm Grove Residences',
-        address: '45B Awolowo Road, Ikoyi',
-        bedrooms: 2,
-        monthlyRent: 450000,
-        status: ApartmentStatus.available,
-        notes: 'Schedule viewing with potential tenant',
-      ),
-      Apartment(
-        id: 'apt-003',
-        name: 'Harbour View Loft',
-        address: '8 Marina Street, Oniru Estate',
-        bedrooms: 1,
-        monthlyRent: 320000,
-        status: ApartmentStatus.maintenance,
-        notes: 'Deep cleaning in progress',
-      ),
-    ]);
-    _roomsController = MyRoomsController(seed: const [
-      Room(
-        id: 'room-101',
-        name: 'Executive Suite 101',
-        floor: '10',
-        capacity: 2,
-        nightlyRate: 95000,
-        status: RoomStatus.occupied,
-        notes: 'VIP guest checkout on Friday',
-      ),
-      Room(
-        id: 'room-205',
-        name: 'Deluxe Room 205',
-        floor: '12',
-        capacity: 3,
-        nightlyRate: 62000,
-        status: RoomStatus.ready,
-        notes: 'Welcome basket prepared',
-      ),
-      Room(
-        id: 'room-308',
-        name: 'Standard Room 308',
-        floor: 'Executive Wing',
-        capacity: 1,
-        nightlyRate: 45000,
-        status: RoomStatus.cleaning,
-        notes: 'Deep clean scheduled 3 PM',
-      ),
-    ]);
-    _guestsController = MyGuestsController(seed: [
-      Guest(
-        id: 'guest-001',
-        fullName: 'Amina Yusuf',
-        apartment: 'Victoria Island Suites',
-        phoneNumber: '+234 803 123 4567',
-        email: 'amina.yusuf@example.com',
-        contractStart: DateTime.now().subtract(const Duration(days: 120)),
-        contractEnd: DateTime.now().add(const Duration(days: 245)),
-        monthlyRent: 650000,
-        securityDeposit: 650000,
-        documents: [
-          GuestDocument(
-            id: 'doc-001',
-            title: 'Signed tenancy agreement',
-            uploadedAt: DateTime.now().subtract(Duration(days: 120)),
-            fileName: 'signed-tenancy-agreement.pdf',
-            fileExtension: 'pdf',
-            fileSize: 256000,
-            note: 'Expires with contract',
-          ),
-        ],
-        payments: [
-          PaymentRecord(
-            id: 'pay-001',
-            amount: 650000,
-            paidAt: DateTime.now().subtract(Duration(days: 30)),
-            method: 'Bank transfer',
-            reference: 'INV-0123',
-          ),
-        ],
-        notes: 'Prefers monthly reminders via WhatsApp.',
-      ),
-      Guest(
-        id: 'guest-002',
-        fullName: 'John Obi',
-        apartment: 'Palm Grove Residences',
-        phoneNumber: '+234 809 555 2211',
-        contractStart: DateTime.now().subtract(const Duration(days: 280)),
-        contractEnd: DateTime.now().add(const Duration(days: 80)),
-        monthlyRent: 450000,
-        securityDeposit: 450000,
-        documents: const [],
-        payments: [
-          PaymentRecord(
-            id: 'pay-002',
-            amount: 450000,
-            paidAt: DateTime.now().subtract(Duration(days: 20)),
-            method: 'POS payment',
-          ),
-        ],
-        notes: 'Has outstanding utility bills to settle.',
-      ),
-    ]);
+    _apartmentsController = MyApartmentsController(
+      seed: const [
+        Apartment(
+          id: 'apt-001',
+          name: 'Victoria Island Suites',
+          address: '12 Admiralty Way, Lekki Phase 1',
+          bedrooms: 3,
+          monthlyRent: 650000,
+          status: ApartmentStatus.occupied,
+          notes: 'Renewal due December 15th',
+        ),
+        Apartment(
+          id: 'apt-002',
+          name: 'Palm Grove Residences',
+          address: '45B Awolowo Road, Ikoyi',
+          bedrooms: 2,
+          monthlyRent: 450000,
+          status: ApartmentStatus.available,
+          notes: 'Schedule viewing with potential tenant',
+        ),
+        Apartment(
+          id: 'apt-003',
+          name: 'Harbour View Loft',
+          address: '8 Marina Street, Oniru Estate',
+          bedrooms: 1,
+          monthlyRent: 320000,
+          status: ApartmentStatus.maintenance,
+          notes: 'Deep cleaning in progress',
+        ),
+      ],
+      repository: widget.apartmentsRepository,
+    );
+    _roomsController = MyRoomsController(
+      seed: const [
+        Room(
+          id: 'room-101',
+          name: 'Executive Suite 101',
+          floor: '10',
+          capacity: 2,
+          nightlyRate: 95000,
+          status: RoomStatus.occupied,
+          notes: 'VIP guest checkout on Friday',
+        ),
+        Room(
+          id: 'room-205',
+          name: 'Deluxe Room 205',
+          floor: '12',
+          capacity: 3,
+          nightlyRate: 62000,
+          status: RoomStatus.ready,
+          notes: 'Welcome basket prepared',
+        ),
+        Room(
+          id: 'room-308',
+          name: 'Standard Room 308',
+          floor: 'Executive Wing',
+          capacity: 1,
+          nightlyRate: 45000,
+          status: RoomStatus.cleaning,
+          notes: 'Deep clean scheduled 3 PM',
+        ),
+      ],
+    );
+    _guestsController = MyGuestsController(
+      seed: [
+        Guest(
+          id: 'guest-001',
+          fullName: 'Amina Yusuf',
+          apartment: 'Victoria Island Suites',
+          phoneNumber: '+234 803 123 4567',
+          email: 'amina.yusuf@example.com',
+          contractStart: DateTime.now().subtract(const Duration(days: 120)),
+          contractEnd: DateTime.now().add(const Duration(days: 245)),
+          monthlyRent: 650000,
+          securityDeposit: 650000,
+          documents: [
+            GuestDocument(
+              id: 'doc-001',
+              title: 'Signed tenancy agreement',
+              uploadedAt: DateTime.now().subtract(Duration(days: 120)),
+              fileName: 'signed-tenancy-agreement.pdf',
+              fileExtension: 'pdf',
+              fileSize: 256000,
+              note: 'Expires with contract',
+            ),
+          ],
+          payments: [
+            PaymentRecord(
+              id: 'pay-001',
+              amount: 650000,
+              paidAt: DateTime.now().subtract(Duration(days: 30)),
+              method: 'Bank transfer',
+              reference: 'INV-0123',
+            ),
+          ],
+          notes: 'Prefers monthly reminders via WhatsApp.',
+        ),
+        Guest(
+          id: 'guest-002',
+          fullName: 'John Obi',
+          apartment: 'Palm Grove Residences',
+          phoneNumber: '+234 809 555 2211',
+          contractStart: DateTime.now().subtract(const Duration(days: 280)),
+          contractEnd: DateTime.now().add(const Duration(days: 80)),
+          monthlyRent: 450000,
+          securityDeposit: 450000,
+          documents: const [],
+          payments: [
+            PaymentRecord(
+              id: 'pay-002',
+              amount: 450000,
+              paidAt: DateTime.now().subtract(Duration(days: 20)),
+              method: 'POS payment',
+            ),
+          ],
+          notes: 'Has outstanding utility bills to settle.',
+        ),
+      ],
+    );
 
     _sections = [
       _DashboardSection(
@@ -281,33 +298,130 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
     }
 
     return Scaffold(
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: _DashboardHeader(sections: _sections),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.symmetric(
-                horizontal: horizontalPadding,
-                vertical: 12,
-              ),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: crossAxisCount,
-                  mainAxisSpacing: mainAxisSpacing,
-                  crossAxisSpacing: crossAxisSpacing,
-                  childAspectRatio: childAspectRatio,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => _DashboardCard(
-                    section: _sections[index],
-                    index: index,
-                    onTap: () => _handleSectionTap(_sections[index]),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF030617),
+              Color(0xFF0D1630),
+              Color(0xFF111A3A),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Stack(
+            children: [
+              const _AuroraBackground(),
+              CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: _DashboardHeader(sections: _sections),
                   ),
-                  childCount: _sections.length,
-                ),
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                      vertical: 12,
+                    ),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: mainAxisSpacing,
+                        crossAxisSpacing: crossAxisSpacing,
+                        childAspectRatio: childAspectRatio,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => _DashboardCard(
+                          section: _sections[index],
+                          index: index,
+                          onTap: () => _handleSectionTap(_sections[index]),
+                        ),
+                        childCount: _sections.length,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AuroraBackground extends StatelessWidget {
+  const _AuroraBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Stack(
+        children: const [
+          Positioned(
+            top: -80,
+            left: -40,
+            child: _GlowCircle(
+              diameter: 220,
+              opacity: 0.9,
+              colors: [Color(0xFF5EFCE8), Color(0xFF736EFE)],
+            ),
+          ),
+          Positioned(
+            top: 180,
+            right: -60,
+            child: _GlowCircle(
+              diameter: 260,
+              opacity: 0.75,
+              colors: [Color(0xFFFFA8C5), Color(0xFF7A5AF8)],
+            ),
+          ),
+          Positioned(
+            bottom: -90,
+            left: 30,
+            child: _GlowCircle(
+              diameter: 300,
+              opacity: 0.5,
+              colors: [Color(0xFF45C4B0), Color(0xFF2E8BC0)],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GlowCircle extends StatelessWidget {
+  const _GlowCircle({
+    required this.diameter,
+    required this.colors,
+    this.opacity = 1,
+  });
+
+  final double diameter;
+  final List<Color> colors;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: opacity,
+      child: Container(
+        width: diameter,
+        height: diameter,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            colors: colors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: colors.last.withOpacity(0.45),
+              blurRadius: diameter * 0.45,
+              spreadRadius: diameter * 0.12,
             ),
           ],
         ),
@@ -332,6 +446,7 @@ class _DashboardHeader extends StatelessWidget {
             tween: Tween(begin: 0, end: 1),
             duration: const Duration(milliseconds: 600),
             curve: Curves.easeOutCubic,
+            child: _HeroHeader(sections: sections),
             builder: (context, value, child) {
               return Opacity(
                 opacity: value,
@@ -341,27 +456,201 @@ class _DashboardHeader extends StatelessWidget {
                 ),
               );
             },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'ZAM - Apps',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Monitor everything from apartments and guests to financial health in one glance.',
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Colors.black.withOpacity(0.6),
-                      ),
-                ),
-              ],
-            ),
           ),
           const SizedBox(height: 20),
           _QuickStatsRow(totalSections: sections.length),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroHeader extends StatelessWidget {
+  const _HeroHeader({required this.sections});
+
+  final List<_DashboardSection> sections;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8B3DFF).withOpacity(0.35),
+            blurRadius: 45,
+            offset: const Offset(0, 25),
+          ),
+        ],
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF2E1B8C),
+            Color(0xFF6C33D1),
+            Color(0xFFFA709A),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withOpacity(0.2),
+          width: 1.2,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(32),
+        child: Stack(
+          children: [
+            Positioned(
+              top: -60,
+              right: -10,
+              child: Container(
+                width: 180,
+                height: 180,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.2),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -80,
+              left: -20,
+              child: Container(
+                width: 220,
+                height: 220,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.12),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'ZAM - Apps',
+                    style: textTheme.headlineMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Monitor apartments, guests, rooms, and finances in a single glossy control room.',
+                    style: textTheme.bodyLarge?.copyWith(
+                      color: Colors.white.withOpacity(0.85),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      _InfoHighlightBadge(
+                        icon: Icons.dashboard_customize,
+                        label: 'Active modules',
+                        value: '${sections.length} sections',
+                      ),
+                      const _InfoHighlightBadge(
+                        icon: Icons.flash_on,
+                        label: 'Priority alerts',
+                        value: '3 new',
+                      ),
+                      const _InfoHighlightBadge(
+                        icon: Icons.auto_graph,
+                        label: 'Uptime score',
+                        value: '99.2%',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 26),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () {},
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF2E1B8C),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 14,
+                          ),
+                        ),
+                        icon: const Icon(Icons.explore),
+                        label: const Text('Explore workspace'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {},
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          textStyle: textTheme.titleMedium,
+                        ),
+                        icon: const Icon(Icons.play_circle_outline),
+                        label: const Text('Watch quick tour'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoHighlightBadge extends StatelessWidget {
+  const _InfoHighlightBadge({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: Colors.white.withOpacity(0.18),
+        border: Border.all(color: Colors.white.withOpacity(0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: Colors.white),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: textTheme.labelSmall?.copyWith(
+                  color: Colors.white.withOpacity(0.85),
+                ),
+              ),
+              Text(
+                value,
+                style: textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -388,86 +677,100 @@ class _QuickStatsRow extends StatelessWidget {
           ),
         );
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 18,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final statChips = [
-              _StatChip(
-                label: 'Active Sections',
-                value: '$totalSections',
-                icon: Icons.dashboard_customize,
-                background: const Color(0xFFEEFCEF),
-                iconColor: const Color(0xFF2D6A4F),
-              ),
-              _StatChip(
-                label: 'New Alerts',
-                value: '3',
-                icon: Icons.notifications_active,
-                background: const Color(0xFFFFF4E6),
-                iconColor: const Color(0xFFD97706),
-              ),
-              _StatChip(
-                label: 'Occupancy',
-                value: '92%',
-                icon: Icons.trending_up,
-                background: const Color(0xFFE9F1FF),
-                iconColor: const Color(0xFF1D4ED8),
-              ),
-            ];
-
-            final maxWidth = constraints.maxWidth;
-
-            if (maxWidth >= 720) {
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(child: statChips[0]),
-                  const SizedBox(width: 16),
-                  Expanded(child: statChips[1]),
-                  const SizedBox(width: 16),
-                  Expanded(child: statChips[2]),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(26),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(color: Colors.white.withOpacity(0.25)),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withOpacity(0.22),
+                  Colors.white.withOpacity(0.08),
                 ],
-              );
-            }
-
-            if (maxWidth >= 480) {
-              final double itemWidth = (maxWidth - 16) / 2;
-              return Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: statChips
-                    .map(
-                      (chip) => SizedBox(
-                        width: itemWidth,
-                        child: chip,
-                      ),
-                    )
-                    .toList(),
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < statChips.length; i++) ...[
-                  SizedBox(width: double.infinity, child: statChips[i]),
-                  if (i != statChips.length - 1) const SizedBox(height: 12),
-                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.25),
+                  blurRadius: 28,
+                  offset: const Offset(0, 18),
+                ),
               ],
-            );
-          },
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final statChips = [
+                  _StatChip(
+                    label: 'Active Sections',
+                    value: '$totalSections',
+                    icon: Icons.dashboard_customize,
+                    background: const Color(0xFFEEFCEF),
+                    iconColor: const Color(0xFF2D6A4F),
+                  ),
+                  _StatChip(
+                    label: 'New Alerts',
+                    value: '3',
+                    icon: Icons.notifications_active,
+                    background: const Color(0xFFFFF4E6),
+                    iconColor: const Color(0xFFD97706),
+                  ),
+                  _StatChip(
+                    label: 'Occupancy',
+                    value: '92%',
+                    icon: Icons.trending_up,
+                    background: const Color(0xFFE9F1FF),
+                    iconColor: const Color(0xFF1D4ED8),
+                  ),
+                ];
+
+                final maxWidth = constraints.maxWidth;
+
+                if (maxWidth >= 720) {
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: statChips[0]),
+                      const SizedBox(width: 16),
+                      Expanded(child: statChips[1]),
+                      const SizedBox(width: 16),
+                      Expanded(child: statChips[2]),
+                    ],
+                  );
+                }
+
+                if (maxWidth >= 480) {
+                  final double itemWidth = (maxWidth - 16) / 2;
+                  return Wrap(
+                    spacing: 16,
+                    runSpacing: 16,
+                    children: statChips
+                        .map(
+                          (chip) => SizedBox(
+                            width: itemWidth,
+                            child: chip,
+                          ),
+                        )
+                        .toList(),
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < statChips.length; i++) ...[
+                      SizedBox(width: double.infinity, child: statChips[i]),
+                      if (i != statChips.length - 1) const SizedBox(height: 12),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -508,12 +811,14 @@ class _StatChip extends StatelessWidget {
           children: [
             Text(
               label,
-              style: textTheme.labelSmall?.copyWith(color: Colors.black54),
+              style: textTheme.labelSmall?.copyWith(color: Colors.white70),
             ),
             Text(
               value,
-              style:
-                  textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
             ),
           ],
         ),
@@ -620,38 +925,92 @@ class _DashboardCardState extends State<_DashboardCard>
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
+                  border: Border.all(
+                    color: Colors.white.withOpacity(0.12),
+                  ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Stack(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.92),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: Icon(
-                          section.icon,
-                          size: 26,
-                          color: section.gradient.last,
+                      Positioned(
+                        top: -50,
+                        right: -20,
+                        child: Container(
+                          width: 150,
+                          height: 150,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withOpacity(0.18),
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        section.title,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
+                      Positioned(
+                        bottom: -80,
+                        left: -20,
+                        child: Container(
+                          width: 200,
+                          height: 200,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withOpacity(0.08),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        section.description,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Colors.white.withOpacity(0.85),
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Colors.white.withOpacity(0.15),
+                                Colors.white.withOpacity(0.02),
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
                             ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.92),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Icon(
+                                section.icon,
+                                size: 26,
+                                color: section.gradient.last,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              section.title,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              section.description,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    color: Colors.white.withOpacity(0.85),
+                                  ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
