@@ -2,15 +2,14 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
-import 'package:firebase_core/firebase_core.dart';
-
+import 'supabase_config.dart';
 import 'my_apartments_screen.dart';
 import 'my_rooms_screen.dart';
 import 'my_guests_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
+  await SupabaseConfig.initialize();
   runApp(const ApartmentMgmtApp());
 }
 

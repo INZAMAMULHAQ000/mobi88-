@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'supabase_config.dart';
 
 const Object _guestDocumentUnset = Object();
 const List<String> _allowedDocumentExtensions = [
@@ -37,11 +40,13 @@ String _humanReadableFileSize(int bytes) {
     size /= 1024;
     unitIndex += 1;
   }
-  final display = size % 1 == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
+  final display =
+      size % 1 == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
   return '$display ${units[unitIndex]}';
 }
 
-({IconData icon, Color accent, Color background}) _documentIconStyle(String extension) {
+({IconData icon, Color accent, Color background}) _documentIconStyle(
+    String extension) {
   final lower = extension.toLowerCase();
   switch (lower) {
     case 'pdf':
@@ -141,7 +146,9 @@ class GuestDocument {
       fileExtension: fileExtension ?? this.fileExtension,
       fileSize: fileSize ?? this.fileSize,
       fileBytes: fileBytes ?? this.fileBytes,
-      filePath: identical(filePath, _guestDocumentUnset) ? this.filePath : filePath as String?,
+      filePath: identical(filePath, _guestDocumentUnset)
+          ? this.filePath
+          : filePath as String?,
       note: identical(note, _guestDocumentUnset) ? this.note : note as String?,
     );
   }
@@ -269,37 +276,288 @@ class Guest {
 
   double get contractValue => monthlyRent * contractDurationMonths;
 
-  double get totalPaid => payments.fold(0, (sum, payment) => sum + payment.amount);
+  double get totalPaid =>
+      payments.fold(0, (sum, payment) => sum + payment.amount);
 
   double get outstandingBalance => math.max(contractValue - totalPaid, 0);
 }
 
-class MyGuestsController extends ChangeNotifier {
-  MyGuestsController({List<Guest>? seed}) {
-    _guests = List.of(seed ?? const []);
+abstract class GuestsRepository {
+  const GuestsRepository();
+
+  static final GuestsRepository instance =
+      SupabaseGuestsRepository(SupabaseConfig.client);
+
+  Future<List<Guest>> fetchGuests();
+  Future<void> createGuest(Guest guest);
+  Future<void> updateGuest(Guest guest);
+  Future<void> deleteGuest(String id);
+
+  /// Subscribe to realtime changes
+  Stream<List<Guest>> subscribeToGuests();
+}
+
+class SupabaseGuestsRepository implements GuestsRepository {
+  SupabaseGuestsRepository(this._client);
+
+  final SupabaseClient _client;
+  static const String _tableName = 'guests';
+  static const String _documentsTableName = 'guest_documents';
+  static const String _paymentsTableName = 'guest_payments';
+
+  @override
+  Future<List<Guest>> fetchGuests() async {
+    final response = await _client.from(_tableName).select().order('full_name');
+
+    final guests = <Guest>[];
+    for (final json in response as List) {
+      final guest = await _fromJson(json);
+      if (guest != null) guests.add(guest);
+    }
+    return guests;
   }
 
+  @override
+  Future<void> createGuest(Guest guest) async {
+    await _client.from(_tableName).insert(_toJson(guest));
+
+    // Insert documents
+    if (guest.documents.isNotEmpty) {
+      await _client.from(_documentsTableName).insert(
+            guest.documents
+                .map((doc) => _documentToJson(doc, guest.id))
+                .toList(),
+          );
+    }
+
+    // Insert payments
+    if (guest.payments.isNotEmpty) {
+      await _client.from(_paymentsTableName).insert(
+            guest.payments
+                .map((payment) => _paymentToJson(payment, guest.id))
+                .toList(),
+          );
+    }
+  }
+
+  @override
+  Future<void> updateGuest(Guest guest) async {
+    await _client.from(_tableName).update(_toJson(guest)).eq('id', guest.id);
+
+    // Delete and recreate documents (simpler than updating)
+    await _client.from(_documentsTableName).delete().eq('guest_id', guest.id);
+    if (guest.documents.isNotEmpty) {
+      await _client.from(_documentsTableName).insert(
+            guest.documents
+                .map((doc) => _documentToJson(doc, guest.id))
+                .toList(),
+          );
+    }
+
+    // Delete and recreate payments
+    await _client.from(_paymentsTableName).delete().eq('guest_id', guest.id);
+    if (guest.payments.isNotEmpty) {
+      await _client.from(_paymentsTableName).insert(
+            guest.payments
+                .map((payment) => _paymentToJson(payment, guest.id))
+                .toList(),
+          );
+    }
+  }
+
+  @override
+  Future<void> deleteGuest(String id) async {
+    // Delete related documents and payments first
+    await _client.from(_documentsTableName).delete().eq('guest_id', id);
+    await _client.from(_paymentsTableName).delete().eq('guest_id', id);
+    await _client.from(_tableName).delete().eq('id', id);
+  }
+
+  @override
+  Stream<List<Guest>> subscribeToGuests() {
+    return _client
+        .from(_tableName)
+        .stream(primaryKey: ['id'])
+        .order('full_name')
+        .asyncMap((data) async {
+          final guests = <Guest>[];
+          for (final json in data) {
+            final guest = await _fromJson(json);
+            if (guest != null) guests.add(guest);
+          }
+          return guests;
+        });
+  }
+
+  Map<String, dynamic> _toJson(Guest guest) {
+    return {
+      'id': guest.id,
+      'full_name': guest.fullName,
+      'apartment': guest.apartment,
+      'phone_number': guest.phoneNumber,
+      'email': guest.email,
+      'contract_start': guest.contractStart.toIso8601String(),
+      'contract_end': guest.contractEnd.toIso8601String(),
+      'monthly_rent': guest.monthlyRent,
+      'security_deposit': guest.securityDeposit,
+      'notes': guest.notes,
+    };
+  }
+
+  Map<String, dynamic> _documentToJson(GuestDocument doc, String guestId) {
+    return {
+      'id': doc.id,
+      'guest_id': guestId,
+      'title': doc.title,
+      'uploaded_at': doc.uploadedAt.toIso8601String(),
+      'file_name': doc.fileName,
+      'file_extension': doc.fileExtension,
+      'file_size': doc.fileSize,
+      'note': doc.note,
+    };
+  }
+
+  Map<String, dynamic> _paymentToJson(PaymentRecord payment, String guestId) {
+    return {
+      'id': payment.id,
+      'guest_id': guestId,
+      'amount': payment.amount,
+      'paid_at': payment.paidAt.toIso8601String(),
+      'method': payment.method,
+      'reference': payment.reference,
+    };
+  }
+
+  Future<Guest?> _fromJson(Map<String, dynamic> json) async {
+    try {
+      final guestId = json['id'] as String;
+
+      // Fetch documents
+      final docsResponse = await _client
+          .from(_documentsTableName)
+          .select()
+          .eq('guest_id', guestId);
+      final documents = (docsResponse as List)
+          .map((doc) => _documentFromJson(doc))
+          .whereType<GuestDocument>()
+          .toList();
+
+      // Fetch payments
+      final paymentsResponse = await _client
+          .from(_paymentsTableName)
+          .select()
+          .eq('guest_id', guestId);
+      final payments = (paymentsResponse as List)
+          .map((payment) => _paymentFromJson(payment))
+          .whereType<PaymentRecord>()
+          .toList();
+
+      return Guest(
+        id: guestId,
+        fullName: (json['full_name'] as String?) ?? 'Unknown',
+        apartment: (json['apartment'] as String?) ?? 'Unknown',
+        phoneNumber: (json['phone_number'] as String?) ?? '',
+        email: json['email'] as String?,
+        contractStart: DateTime.parse(json['contract_start'] as String),
+        contractEnd: DateTime.parse(json['contract_end'] as String),
+        monthlyRent: (json['monthly_rent'] as num?)?.toDouble() ?? 0,
+        securityDeposit: (json['security_deposit'] as num?)?.toDouble() ?? 0,
+        documents: documents,
+        payments: payments,
+        notes: json['notes'] as String?,
+      );
+    } catch (e) {
+      debugPrint('Error parsing guest: $e');
+      return null;
+    }
+  }
+
+  GuestDocument? _documentFromJson(Map<String, dynamic> json) {
+    try {
+      return GuestDocument(
+        id: json['id'] as String,
+        title: (json['title'] as String?) ?? 'Untitled',
+        uploadedAt: DateTime.parse(json['uploaded_at'] as String),
+        fileName: (json['file_name'] as String?) ?? 'unknown',
+        fileExtension: (json['file_extension'] as String?) ?? 'txt',
+        fileSize: (json['file_size'] as num?)?.toInt() ?? 0,
+        note: json['note'] as String?,
+      );
+    } catch (e) {
+      debugPrint('Error parsing document: $e');
+      return null;
+    }
+  }
+
+  PaymentRecord? _paymentFromJson(Map<String, dynamic> json) {
+    try {
+      return PaymentRecord(
+        id: json['id'] as String,
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        paidAt: DateTime.parse(json['paid_at'] as String),
+        method: (json['method'] as String?) ?? 'Unknown',
+        reference: json['reference'] as String?,
+      );
+    } catch (e) {
+      debugPrint('Error parsing payment: $e');
+      return null;
+    }
+  }
+}
+
+class MyGuestsController extends ChangeNotifier {
+  MyGuestsController({List<Guest>? seed, GuestsRepository? repository})
+      : _repository = repository ?? GuestsRepository.instance {
+    _guests = List.of(seed ?? const []);
+    _init();
+  }
+
+  final GuestsRepository _repository;
   late final List<Guest> _guests;
+  StreamSubscription<List<Guest>>? _subscription;
 
   List<Guest> get guests => List.unmodifiable(_guests);
 
-  void addGuest(Guest guest) {
-    _guests.add(guest);
-    notifyListeners();
-  }
+  Future<void> _init() async {
+    try {
+      // Initial fetch
+      final fetched = await _repository.fetchGuests();
+      _guests
+        ..clear()
+        ..addAll(fetched);
+      notifyListeners();
 
-  void updateGuest(String id, Guest updatedGuest) {
-    final index = _guests.indexWhere((guest) => guest.id == id);
-    if (index == -1) {
-      return;
+      // Subscribe to realtime updates
+      _subscription = _repository.subscribeToGuests().listen(
+        (guests) {
+          _guests
+            ..clear()
+            ..addAll(guests);
+          notifyListeners();
+        },
+        onError: (error) {
+          debugPrint('Realtime subscription error: $error');
+        },
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load guests from repository: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
-    _guests[index] = updatedGuest;
-    notifyListeners();
   }
 
-  void removeGuest(String id) {
-    _guests.removeWhere((guest) => guest.id == id);
-    notifyListeners();
+  Future<void> addGuest(Guest guest) async {
+    await _repository.createGuest(guest);
+    // Realtime subscription will update the list automatically
+  }
+
+  Future<void> updateGuest(String id, Guest updatedGuest) async {
+    await _repository.updateGuest(updatedGuest);
+    // Realtime subscription will update the list automatically
+  }
+
+  Future<void> removeGuest(String id) async {
+    await _repository.deleteGuest(id);
+    // Realtime subscription will update the list automatically
   }
 
   Guest? guestById(String id) {
@@ -311,51 +569,64 @@ class MyGuestsController extends ChangeNotifier {
     return null;
   }
 
-  void addDocument(String guestId, GuestDocument document) {
-    _updateGuest(guestId, (guest) {
-      final updatedDocuments = List<GuestDocument>.of(guest.documents)..add(document);
-      return guest.copyWith(documents: updatedDocuments);
-    });
+  Future<void> addDocument(String guestId, GuestDocument document) async {
+    final guest = guestById(guestId);
+    if (guest == null) return;
+
+    final updatedDocuments = List<GuestDocument>.of(guest.documents)
+      ..add(document);
+    final updatedGuest = guest.copyWith(documents: updatedDocuments);
+    await _repository.updateGuest(updatedGuest);
   }
 
-  void updateDocument(String guestId, String documentId, GuestDocument document) {
-    _updateGuest(guestId, (guest) {
-      final updatedDocuments = guest.documents
-          .map((item) => item.id == documentId ? document : item)
-          .toList(growable: false);
-      return guest.copyWith(documents: updatedDocuments);
-    });
+  Future<void> updateDocument(
+      String guestId, String documentId, GuestDocument document) async {
+    final guest = guestById(guestId);
+    if (guest == null) return;
+
+    final updatedDocuments = guest.documents
+        .map((item) => item.id == documentId ? document : item)
+        .toList(growable: false);
+    final updatedGuest = guest.copyWith(documents: updatedDocuments);
+    await _repository.updateGuest(updatedGuest);
   }
 
-  void removeDocument(String guestId, String documentId) {
-    _updateGuest(guestId, (guest) {
-      final updatedDocuments = guest.documents.where((item) => item.id != documentId).toList(growable: false);
-      return guest.copyWith(documents: updatedDocuments);
-    });
+  Future<void> removeDocument(String guestId, String documentId) async {
+    final guest = guestById(guestId);
+    if (guest == null) return;
+
+    final updatedDocuments = guest.documents
+        .where((item) => item.id != documentId)
+        .toList(growable: false);
+    final updatedGuest = guest.copyWith(documents: updatedDocuments);
+    await _repository.updateGuest(updatedGuest);
   }
 
-  void addPayment(String guestId, PaymentRecord payment) {
-    _updateGuest(guestId, (guest) {
-      final updatedPayments = List<PaymentRecord>.of(guest.payments)..add(payment);
-      return guest.copyWith(payments: updatedPayments);
-    });
+  Future<void> addPayment(String guestId, PaymentRecord payment) async {
+    final guest = guestById(guestId);
+    if (guest == null) return;
+
+    final updatedPayments = List<PaymentRecord>.of(guest.payments)
+      ..add(payment);
+    final updatedGuest = guest.copyWith(payments: updatedPayments);
+    await _repository.updateGuest(updatedGuest);
   }
 
-  void removePayment(String guestId, String paymentId) {
-    _updateGuest(guestId, (guest) {
-      final updatedPayments = guest.payments.where((item) => item.id != paymentId).toList(growable: false);
-      return guest.copyWith(payments: updatedPayments);
-    });
+  Future<void> removePayment(String guestId, String paymentId) async {
+    final guest = guestById(guestId);
+    if (guest == null) return;
+
+    final updatedPayments = guest.payments
+        .where((item) => item.id != paymentId)
+        .toList(growable: false);
+    final updatedGuest = guest.copyWith(payments: updatedPayments);
+    await _repository.updateGuest(updatedGuest);
   }
 
-  void _updateGuest(String id, Guest Function(Guest guest) transform) {
-    final index = _guests.indexWhere((guest) => guest.id == id);
-    if (index == -1) {
-      return;
-    }
-    final updated = transform(_guests[index]);
-    _guests[index] = updated;
-    notifyListeners();
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 }
 
@@ -590,12 +861,14 @@ class _GuestCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const Icon(Icons.apartment_outlined, size: 18, color: Colors.black54),
+                  const Icon(Icons.apartment_outlined,
+                      size: 18, color: Colors.black54),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       guest.apartment,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: Colors.black87),
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: Colors.black87),
                     ),
                   ),
                 ],
@@ -617,7 +890,8 @@ class _GuestCard extends StatelessWidget {
                     daysRemaining >= 0
                         ? 'Lease ends in $daysRemaining day${daysRemaining == 1 ? '' : 's'}'
                         : 'Lease ended ${daysRemaining.abs()} day${daysRemaining == -1 ? '' : 's'} ago',
-                    style: theme.textTheme.bodySmall?.copyWith(color: Colors.black54),
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: Colors.black54),
                   ),
                   Text(
                     '${(progress * 100).toStringAsFixed(0)}% complete',
@@ -644,7 +918,9 @@ class _GuestCard extends StatelessWidget {
                       label: 'Outstanding',
                       value: _formatCurrency(guest.outstandingBalance),
                       icon: Icons.warning_amber_rounded,
-                      iconColor: guest.outstandingBalance > 0 ? Colors.redAccent : const Color(0xFF2D6A4F),
+                      iconColor: guest.outstandingBalance > 0
+                          ? Colors.redAccent
+                          : const Color(0xFF2D6A4F),
                     ),
                   ),
                 ],
@@ -687,7 +963,8 @@ class _SummaryStat extends StatelessWidget {
               color: (iconColor ?? theme.colorScheme.primary).withOpacity(0.15),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: iconColor ?? theme.colorScheme.primary, size: 20),
+            child: Icon(icon,
+                color: iconColor ?? theme.colorScheme.primary, size: 20),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -696,12 +973,14 @@ class _SummaryStat extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: theme.textTheme.labelMedium?.copyWith(color: Colors.black54),
+                  style: theme.textTheme.labelMedium
+                      ?.copyWith(color: Colors.black54),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   value,
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -730,12 +1009,14 @@ class _EmptyGuestsPlaceholder extends StatelessWidget {
                 color: theme.colorScheme.primary.withOpacity(0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.people_alt_outlined, size: 48, color: theme.colorScheme.primary),
+              child: Icon(Icons.people_alt_outlined,
+                  size: 48, color: theme.colorScheme.primary),
             ),
             const SizedBox(height: 24),
             Text(
               'No guests yet',
-              style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             Text(
@@ -776,8 +1057,10 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.initialDraft.fullName);
-    _apartmentController = TextEditingController(text: widget.initialDraft.apartment);
-    _phoneController = TextEditingController(text: widget.initialDraft.phoneNumber);
+    _apartmentController =
+        TextEditingController(text: widget.initialDraft.apartment);
+    _phoneController =
+        TextEditingController(text: widget.initialDraft.phoneNumber);
     _emailController = TextEditingController(text: widget.initialDraft.email);
     _rentController = TextEditingController(
       text: widget.initialDraft.monthlyRent == 0
@@ -826,7 +1109,9 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
   Future<void> _pickEndDate() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _endDate.isAfter(_startDate) ? _endDate : _startDate.add(const Duration(days: 30)),
+      initialDate: _endDate.isAfter(_startDate)
+          ? _endDate
+          : _startDate.add(const Duration(days: 30)),
       firstDate: _startDate.add(const Duration(days: 1)),
       lastDate: DateTime(DateTime.now().year + 15),
     );
@@ -887,8 +1172,11 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                widget.initialDraft.fullName.isEmpty ? 'Add guest' : 'Edit guest',
-                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                widget.initialDraft.fullName.isEmpty
+                    ? 'Add guest'
+                    : 'Edit guest',
+                style: theme.textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -980,7 +1268,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                   Expanded(
                     child: TextFormField(
                       controller: _rentController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                         labelText: 'Monthly rent (₦)',
                         prefixIcon: Icon(Icons.payments_outlined),
@@ -1001,7 +1290,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                   Expanded(
                     child: TextFormField(
                       controller: _depositController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                         labelText: 'Security deposit (₦)',
                         prefixIcon: Icon(Icons.savings_outlined),
@@ -1034,7 +1324,9 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                   Expanded(
                     child: FilledButton(
                       onPressed: _submit,
-                      child: Text(widget.initialDraft.fullName.isEmpty ? 'Create' : 'Save changes'),
+                      child: Text(widget.initialDraft.fullName.isEmpty
+                          ? 'Create'
+                          : 'Save changes'),
                     ),
                   ),
                 ],
@@ -1142,7 +1434,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     );
   }
 
-  Future<void> _editDocument(BuildContext context, Guest guest, GuestDocument document) async {
+  Future<void> _editDocument(
+      BuildContext context, Guest guest, GuestDocument document) async {
     final result = await showDialog<_DocumentDraft>(
       context: context,
       builder: (context) => _DocumentDialog(initialDocument: document),
@@ -1168,7 +1461,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     );
   }
 
-  Future<void> _deleteDocument(BuildContext context, Guest guest, GuestDocument document) async {
+  Future<void> _deleteDocument(
+      BuildContext context, Guest guest, GuestDocument document) async {
     final shouldDelete = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1197,14 +1491,16 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     }
   }
 
-  Future<void> _viewDocument(BuildContext context, GuestDocument document) async {
+  Future<void> _viewDocument(
+      BuildContext context, GuestDocument document) async {
     if (!context.mounted) {
       return;
     }
 
     if (kIsWeb) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Document preview is not supported on web yet.')),
+        const SnackBar(
+            content: Text('Document preview is not supported on web yet.')),
       );
       return;
     }
@@ -1217,7 +1513,9 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
           final result = await OpenFilex.open(existingFile.path);
           if (result.type != ResultType.done && context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Could not open file: ${result.message ?? 'Unknown error'}')),
+              SnackBar(
+                  content: Text(
+                      'Could not open file: ${result.message ?? 'Unknown error'}')),
             );
           }
           return;
@@ -1227,20 +1525,25 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
       final fileBytes = document.fileBytes;
       if (fileBytes == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Document file is not available. Try re-uploading it.')),
+          const SnackBar(
+              content:
+                  Text('Document file is not available. Try re-uploading it.')),
         );
         return;
       }
 
       final tempDir = await getTemporaryDirectory();
-      final sanitizedName = document.fileName.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+      final sanitizedName =
+          document.fileName.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
       final tempFile = File('${tempDir.path}/${document.id}_$sanitizedName');
       await tempFile.writeAsBytes(fileBytes, flush: true);
 
       final result = await OpenFilex.open(tempFile.path);
       if (result.type != ResultType.done && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open file: ${result.message ?? 'Unknown error'}')),
+          SnackBar(
+              content: Text(
+                  'Could not open file: ${result.message ?? 'Unknown error'}')),
         );
       }
     } catch (error) {
@@ -1268,7 +1571,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
       amount: result.amount,
       paidAt: result.paidAt,
       method: result.method.trim(),
-      reference: result.reference.trim().isEmpty ? null : result.reference.trim(),
+      reference:
+          result.reference.trim().isEmpty ? null : result.reference.trim(),
     );
 
     widget.controller.addPayment(guest.id, payment);
@@ -1277,7 +1581,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     );
   }
 
-  Future<void> _deletePayment(BuildContext context, Guest guest, PaymentRecord payment) async {
+  Future<void> _deletePayment(
+      BuildContext context, Guest guest, PaymentRecord payment) async {
     final shouldDelete = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1341,7 +1646,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                   controller: scrollController,
                   slivers: [
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(24, 16, 24, mediaQuery.viewInsets.bottom + 24),
+                      padding: EdgeInsets.fromLTRB(
+                          24, 16, 24, mediaQuery.viewInsets.bottom + 24),
                       sliver: SliverList.list(
                         children: [
                           Row(
@@ -1353,14 +1659,20 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                   children: [
                                     Text(
                                       guest.fullName,
-                                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineSmall
+                                          ?.copyWith(
                                             fontWeight: FontWeight.w700,
                                           ),
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
                                       guest.apartment,
-                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.black87),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(color: Colors.black87),
                                     ),
                                   ],
                                 ),
@@ -1386,7 +1698,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                 background: const Color(0xFFE6F4EA),
                                 iconColor: const Color(0xFF1B998B),
                               ),
-                              if (guest.email != null && guest.email!.isNotEmpty)
+                              if (guest.email != null &&
+                                  guest.email!.isNotEmpty)
                                 _DetailChip(
                                   icon: Icons.email_outlined,
                                   label: guest.email!,
@@ -1395,7 +1708,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                 ),
                             ],
                           ),
-                          if (guest.notes != null && guest.notes!.isNotEmpty) ...[
+                          if (guest.notes != null &&
+                              guest.notes!.isNotEmpty) ...[
                             const SizedBox(height: 16),
                             _SectionHeader(title: 'Notes'),
                             Text(
@@ -1420,12 +1734,19 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                             children: [
                               Text(
                                 '${localizations.formatMediumDate(guest.contractStart)} → ${localizations.formatMediumDate(guest.contractEnd)}',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.black54),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: Colors.black54),
                               ),
                               Text(
                                 '${(progress * 100).toStringAsFixed(0)}% complete',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Theme.of(context).colorScheme.primary,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
                                       fontWeight: FontWeight.w600,
                                     ),
                               ),
@@ -1436,7 +1757,10 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                             daysRemaining >= 0
                                 ? 'Lease ends in $daysRemaining day${daysRemaining == 1 ? '' : 's'}'
                                 : 'Lease ended ${daysRemaining.abs()} day${daysRemaining == -1 ? '' : 's'} ago',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.black54),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: Colors.black54),
                           ),
                           const SizedBox(height: 24),
                           _SectionHeader(title: 'Financial summary'),
@@ -1478,7 +1802,9 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                   label: 'Outstanding balance',
                                   value: _formatCurrency(outstanding),
                                   icon: Icons.warning_amber_rounded,
-                                  iconColor: outstanding > 0 ? Colors.redAccent : const Color(0xFF2D6A4F),
+                                  iconColor: outstanding > 0
+                                      ? Colors.redAccent
+                                      : const Color(0xFF2D6A4F),
                                 ),
                               ),
                             ],
@@ -1497,13 +1823,17 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Text(
                                 'No documents uploaded yet.',
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.black54),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: Colors.black54),
                               ),
                             )
                           else
                             ...guest.documents.map(
                               (document) {
-                                final style = _documentIconStyle(document.fileExtension);
+                                final style =
+                                    _documentIconStyle(document.fileExtension);
                                 final uploadedAtLabel =
                                     '${localizations.formatMediumDate(document.uploadedAt)} · '
                                     '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(document.uploadedAt))}';
@@ -1513,43 +1843,54 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                   margin: const EdgeInsets.only(bottom: 12),
                                   elevation: 0,
                                   color: Colors.grey.shade50,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16)),
                                   child: ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 12),
                                     leading: CircleAvatar(
                                       backgroundColor: style.background,
-                                      child: Icon(style.icon, color: style.accent),
+                                      child:
+                                          Icon(style.icon, color: style.accent),
                                     ),
                                     title: Text(document.title),
                                     subtitle: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text(fileDetails),
                                         Text(uploadedAtLabel),
-                                        if (document.note != null && document.note!.isNotEmpty)
+                                        if (document.note != null &&
+                                            document.note!.isNotEmpty)
                                           Text(document.note!),
                                       ],
                                     ),
-                                    onTap: () => _viewDocument(context, document),
+                                    onTap: () =>
+                                        _viewDocument(context, document),
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         IconButton(
                                           tooltip: 'View',
-                                          onPressed: () => _viewDocument(context, document),
-                                          icon: const Icon(Icons.visibility_outlined),
+                                          onPressed: () =>
+                                              _viewDocument(context, document),
+                                          icon: const Icon(
+                                              Icons.visibility_outlined),
                                         ),
                                         IconButton(
                                           tooltip: 'Edit',
-                                          onPressed: () => _editDocument(context, guest, document),
+                                          onPressed: () => _editDocument(
+                                              context, guest, document),
                                           icon: const Icon(Icons.edit_outlined),
                                         ),
                                         IconButton(
                                           tooltip: 'Delete',
                                           color: Colors.redAccent,
-                                          onPressed: () => _deleteDocument(context, guest, document),
-                                          icon: const Icon(Icons.delete_outline),
+                                          onPressed: () => _deleteDocument(
+                                              context, guest, document),
+                                          icon:
+                                              const Icon(Icons.delete_outline),
                                         ),
                                       ],
                                     ),
@@ -1571,7 +1912,10 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Text(
                                 'No payments recorded yet.',
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.black54),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: Colors.black54),
                               ),
                             )
                           else
@@ -1581,13 +1925,18 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                     margin: const EdgeInsets.only(bottom: 12),
                                     elevation: 0,
                                     color: Colors.grey.shade50,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16)),
                                     child: ListTile(
                                       leading: CircleAvatar(
-                                        backgroundColor: const Color(0xFFE6F4EA),
-                                        child: Icon(Icons.payments_outlined, color: Colors.green.shade700),
+                                        backgroundColor:
+                                            const Color(0xFFE6F4EA),
+                                        child: Icon(Icons.payments_outlined,
+                                            color: Colors.green.shade700),
                                       ),
-                                      title: Text(_formatCurrency(payment.amount)),
+                                      title:
+                                          Text(_formatCurrency(payment.amount)),
                                       subtitle: Text(
                                         '${localizations.formatMediumDate(payment.paidAt)} · '
                                         '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(payment.paidAt))}\n'
@@ -1595,7 +1944,8 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                       ),
                                       trailing: IconButton(
                                         tooltip: 'Delete payment',
-                                        onPressed: () => _deletePayment(context, guest, payment),
+                                        onPressed: () => _deletePayment(
+                                            context, guest, payment),
                                         color: Colors.redAccent,
                                         icon: const Icon(Icons.delete_outline),
                                       ),
@@ -1631,7 +1981,8 @@ class _SectionHeader extends StatelessWidget {
       children: [
         Text(
           title,
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          style: theme.textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         if (action != null) action!,
       ],
@@ -1701,8 +2052,10 @@ class _DocumentDialogState extends State<_DocumentDialog> {
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.initialDocument?.title ?? '');
-    _noteController = TextEditingController(text: widget.initialDocument?.note ?? '');
+    _titleController =
+        TextEditingController(text: widget.initialDocument?.title ?? '');
+    _noteController =
+        TextEditingController(text: widget.initialDocument?.note ?? '');
   }
 
   @override
@@ -1789,10 +2142,14 @@ class _DocumentDialogState extends State<_DocumentDialog> {
   @override
   Widget build(BuildContext context) {
     final existingDocument = widget.initialDocument;
-    final previewExtension = _hasNewFile ? _fileExtension : existingDocument?.fileExtension;
-    final previewFileName = _hasNewFile ? _fileName : existingDocument?.fileName;
-    final previewFileSize = _hasNewFile ? _fileSize : existingDocument?.fileSize;
-    final previewStyle = previewExtension != null ? _documentIconStyle(previewExtension) : null;
+    final previewExtension =
+        _hasNewFile ? _fileExtension : existingDocument?.fileExtension;
+    final previewFileName =
+        _hasNewFile ? _fileName : existingDocument?.fileName;
+    final previewFileSize =
+        _hasNewFile ? _fileSize : existingDocument?.fileSize;
+    final previewStyle =
+        previewExtension != null ? _documentIconStyle(previewExtension) : null;
 
     return AlertDialog(
       title: Text(existingDocument == null ? 'Add document' : 'Edit document'),
@@ -1834,14 +2191,17 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                   icon: const Icon(Icons.upload_file_outlined),
                   label: const Text('Upload file'),
                 ),
-                if (previewFileName != null && previewFileSize != null && previewStyle != null) ...[
+                if (previewFileName != null &&
+                    previewFileSize != null &&
+                    previewStyle != null) ...[
                   const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       CircleAvatar(
                         backgroundColor: previewStyle.background,
-                        child: Icon(previewStyle.icon, color: previewStyle.accent),
+                        child:
+                            Icon(previewStyle.icon, color: previewStyle.accent),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1850,12 +2210,18 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                           children: [
                             Text(
                               previewFileName,
-                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               _humanReadableFileSize(previewFileSize),
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.black54),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: Colors.black54),
                             ),
                             if (!_hasNewFile && existingDocument != null)
                               Padding(
@@ -1865,7 +2231,9 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodySmall
-                                      ?.copyWith(color: Colors.black45, fontStyle: FontStyle.italic),
+                                      ?.copyWith(
+                                          color: Colors.black45,
+                                          fontStyle: FontStyle.italic),
                                 ),
                               ),
                           ],
@@ -1973,12 +2341,14 @@ class _PaymentDialogState extends State<_PaymentDialog> {
     );
     if (pickedTime == null) {
       setState(() {
-        _paidAt = DateTime(pickedDate.year, pickedDate.month, pickedDate.day, _paidAt.hour, _paidAt.minute);
+        _paidAt = DateTime(pickedDate.year, pickedDate.month, pickedDate.day,
+            _paidAt.hour, _paidAt.minute);
       });
       return;
     }
     setState(() {
-      _paidAt = DateTime(pickedDate.year, pickedDate.month, pickedDate.day, pickedTime.hour, pickedTime.minute);
+      _paidAt = DateTime(pickedDate.year, pickedDate.month, pickedDate.day,
+          pickedTime.hour, pickedTime.minute);
     });
   }
 
@@ -2015,7 +2385,8 @@ class _PaymentDialogState extends State<_PaymentDialog> {
           children: [
             TextFormField(
               controller: _amountController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                 labelText: 'Amount (₦)',
                 prefixIcon: Icon(Icons.payments_outlined),

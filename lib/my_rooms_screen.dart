@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'supabase_config.dart';
 
 enum RoomStatus { ready, occupied, cleaning }
 
@@ -65,32 +69,157 @@ class Room {
   }
 }
 
-class MyRoomsController extends ChangeNotifier {
-  MyRoomsController({List<Room>? seed}) {
-    _rooms = List.of(seed ?? const []);
+abstract class RoomsRepository {
+  const RoomsRepository();
+
+  static final RoomsRepository instance =
+      SupabaseRoomsRepository(SupabaseConfig.client);
+
+  Future<List<Room>> fetchRooms();
+  Future<void> createRoom(Room room);
+  Future<void> updateRoom(Room room);
+  Future<void> deleteRoom(String id);
+
+  /// Subscribe to realtime changes
+  Stream<List<Room>> subscribeToRooms();
+}
+
+class SupabaseRoomsRepository implements RoomsRepository {
+  SupabaseRoomsRepository(this._client);
+
+  final SupabaseClient _client;
+  static const String _tableName = 'rooms';
+
+  @override
+  Future<List<Room>> fetchRooms() async {
+    final response = await _client.from(_tableName).select().order('name');
+
+    return (response as List)
+        .map((json) => _fromJson(json))
+        .whereType<Room>()
+        .toList();
   }
 
+  @override
+  Future<void> createRoom(Room room) async {
+    await _client.from(_tableName).insert(_toJson(room));
+  }
+
+  @override
+  Future<void> updateRoom(Room room) async {
+    await _client.from(_tableName).update(_toJson(room)).eq('id', room.id);
+  }
+
+  @override
+  Future<void> deleteRoom(String id) async {
+    await _client.from(_tableName).delete().eq('id', id);
+  }
+
+  @override
+  Stream<List<Room>> subscribeToRooms() {
+    return _client
+        .from(_tableName)
+        .stream(primaryKey: ['id'])
+        .order('name')
+        .map((data) =>
+            data.map((json) => _fromJson(json)).whereType<Room>().toList());
+  }
+
+  Map<String, dynamic> _toJson(Room room) {
+    return {
+      'id': room.id,
+      'name': room.name,
+      'floor': room.floor,
+      'capacity': room.capacity,
+      'nightly_rate': room.nightlyRate,
+      'status': room.status.name,
+      'notes': room.notes,
+    };
+  }
+
+  Room? _fromJson(Map<String, dynamic> json) {
+    try {
+      final statusName = json['status'] as String?;
+      final status = RoomStatus.values.firstWhere(
+        (value) => value.name == statusName,
+        orElse: () => RoomStatus.ready,
+      );
+
+      return Room(
+        id: json['id'] as String,
+        name: (json['name'] as String?) ?? 'Unnamed room',
+        floor: (json['floor'] as String?) ?? 'Unknown floor',
+        capacity: (json['capacity'] as num?)?.toInt() ?? 1,
+        nightlyRate: (json['nightly_rate'] as num?)?.toDouble() ?? 0,
+        status: status,
+        notes: json['notes'] as String?,
+      );
+    } catch (e) {
+      debugPrint('Error parsing room: $e');
+      return null;
+    }
+  }
+}
+
+class MyRoomsController extends ChangeNotifier {
+  MyRoomsController({List<Room>? seed, RoomsRepository? repository})
+      : _repository = repository ?? RoomsRepository.instance {
+    _rooms = List.of(seed ?? const []);
+    _init();
+  }
+
+  final RoomsRepository _repository;
   late final List<Room> _rooms;
+  StreamSubscription<List<Room>>? _subscription;
 
   List<Room> get rooms => List.unmodifiable(_rooms);
 
-  void addRoom(Room room) {
-    _rooms.add(room);
-    notifyListeners();
-  }
+  Future<void> _init() async {
+    try {
+      // Initial fetch
+      final fetched = await _repository.fetchRooms();
+      _rooms
+        ..clear()
+        ..addAll(fetched);
+      notifyListeners();
 
-  void updateRoom(String id, Room updatedRoom) {
-    final index = _rooms.indexWhere((room) => room.id == id);
-    if (index == -1) {
-      return;
+      // Subscribe to realtime updates
+      _subscription = _repository.subscribeToRooms().listen(
+        (rooms) {
+          _rooms
+            ..clear()
+            ..addAll(rooms);
+          notifyListeners();
+        },
+        onError: (error) {
+          debugPrint('Realtime subscription error: $error');
+        },
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load rooms from repository: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
-    _rooms[index] = updatedRoom;
-    notifyListeners();
   }
 
-  void removeRoom(String id) {
-    _rooms.removeWhere((room) => room.id == id);
-    notifyListeners();
+  Future<void> addRoom(Room room) async {
+    await _repository.createRoom(room);
+    // Realtime subscription will update the list automatically
+  }
+
+  Future<void> updateRoom(String id, Room updatedRoom) async {
+    await _repository.updateRoom(updatedRoom);
+    // Realtime subscription will update the list automatically
+  }
+
+  Future<void> removeRoom(String id) async {
+    await _repository.deleteRoom(id);
+    // Realtime subscription will update the list automatically
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 }
 
@@ -300,7 +429,8 @@ class _RoomCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                const Icon(Icons.layers_outlined, size: 18, color: Colors.black54),
+                const Icon(Icons.layers_outlined,
+                    size: 18, color: Colors.black54),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -315,7 +445,8 @@ class _RoomCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                Icon(Icons.people_outline, size: 18, color: Colors.grey.shade700),
+                Icon(Icons.people_outline,
+                    size: 18, color: Colors.grey.shade700),
                 const SizedBox(width: 6),
                 Text('${room.capacity} guest${room.capacity > 1 ? 's' : ''}'),
                 const SizedBox(width: 16),

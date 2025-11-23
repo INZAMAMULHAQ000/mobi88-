@@ -1,5 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'supabase_config.dart';
 
 enum ApartmentStatus { available, occupied, maintenance }
 
@@ -70,83 +73,102 @@ abstract class ApartmentsRepository {
   const ApartmentsRepository();
 
   static final ApartmentsRepository instance =
-      FirestoreApartmentsRepository(FirebaseFirestore.instance);
+      SupabaseApartmentsRepository(SupabaseConfig.client);
 
   Future<List<Apartment>> fetchApartments();
   Future<void> createApartment(Apartment apartment);
   Future<void> updateApartment(Apartment apartment);
   Future<void> deleteApartment(String id);
+
+  /// Subscribe to realtime changes
+  Stream<List<Apartment>> subscribeToApartments();
 }
 
-class FirestoreApartmentsRepository implements ApartmentsRepository {
-  FirestoreApartmentsRepository(this._firestore);
+class SupabaseApartmentsRepository implements ApartmentsRepository {
+  SupabaseApartmentsRepository(this._client);
 
-  final FirebaseFirestore _firestore;
-
-  CollectionReference<Map<String, dynamic>> get _collection =>
-      _firestore.collection('apartments');
+  final SupabaseClient _client;
+  static const String _tableName = 'apartments';
 
   @override
   Future<List<Apartment>> fetchApartments() async {
-    final snapshot = await _collection.orderBy('name').get();
-    return snapshot.docs
-        .map(_fromDocument)
+    final response = await _client.from(_tableName).select().order('name');
+
+    return (response as List)
+        .map((json) => _fromJson(json))
         .whereType<Apartment>()
-        .toList(growable: false);
+        .toList();
   }
 
   @override
   Future<void> createApartment(Apartment apartment) async {
-    await _collection.doc(apartment.id).set(_toDocument(apartment));
+    await _client.from(_tableName).insert(_toJson(apartment));
   }
 
   @override
   Future<void> updateApartment(Apartment apartment) async {
-    await _collection.doc(apartment.id).set(_toDocument(apartment));
+    await _client
+        .from(_tableName)
+        .update(_toJson(apartment))
+        .eq('id', apartment.id);
   }
 
   @override
   Future<void> deleteApartment(String id) async {
-    await _collection.doc(id).delete();
+    await _client.from(_tableName).delete().eq('id', id);
   }
 
-  Map<String, dynamic> _toDocument(Apartment apartment) {
+  @override
+  Stream<List<Apartment>> subscribeToApartments() {
+    return _client
+        .from(_tableName)
+        .stream(primaryKey: ['id'])
+        .order('name')
+        .map((data) => data
+            .map((json) => _fromJson(json))
+            .whereType<Apartment>()
+            .toList());
+  }
+
+  Map<String, dynamic> _toJson(Apartment apartment) {
     return {
+      'id': apartment.id,
       'name': apartment.name,
       'address': apartment.address,
       'bedrooms': apartment.bedrooms,
-      'monthlyRent': apartment.monthlyRent,
+      'monthly_rent': apartment.monthlyRent,
       'status': apartment.status.name,
       'notes': apartment.notes,
     };
   }
 
-  Apartment? _fromDocument(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    if (data == null) {
+  Apartment? _fromJson(Map<String, dynamic> json) {
+    try {
+      final statusName = json['status'] as String?;
+      final status = ApartmentStatus.values.firstWhere(
+        (value) => value.name == statusName,
+        orElse: () => ApartmentStatus.available,
+      );
+
+      return Apartment(
+        id: json['id'] as String,
+        name: (json['name'] as String?) ?? 'Unnamed apartment',
+        address: (json['address'] as String?) ?? 'Unknown address',
+        bedrooms: (json['bedrooms'] as num?)?.toInt() ?? 0,
+        monthlyRent: (json['monthly_rent'] as num?)?.toDouble() ?? 0,
+        status: status,
+        notes: json['notes'] as String?,
+      );
+    } catch (e) {
+      debugPrint('Error parsing apartment: $e');
       return null;
     }
-
-    final statusName = data['status'] as String?;
-    final status = ApartmentStatus.values.firstWhere(
-      (value) => value.name == statusName,
-      orElse: () => ApartmentStatus.available,
-    );
-
-    return Apartment(
-      id: doc.id,
-      name: (data['name'] as String?) ?? 'Unnamed apartment',
-      address: (data['address'] as String?) ?? 'Unknown address',
-      bedrooms: (data['bedrooms'] as num?)?.toInt() ?? 0,
-      monthlyRent: (data['monthlyRent'] as num?)?.toDouble() ?? 0,
-      status: status,
-      notes: data['notes'] as String?,
-    );
   }
 }
 
 class MyApartmentsController extends ChangeNotifier {
-  MyApartmentsController({List<Apartment>? seed, ApartmentsRepository? repository})
+  MyApartmentsController(
+      {List<Apartment>? seed, ApartmentsRepository? repository})
       : _repository = repository ?? ApartmentsRepository.instance {
     _apartments = List.of(seed ?? const []);
     _init();
@@ -154,16 +176,31 @@ class MyApartmentsController extends ChangeNotifier {
 
   final ApartmentsRepository _repository;
   late final List<Apartment> _apartments;
+  StreamSubscription<List<Apartment>>? _subscription;
 
   List<Apartment> get apartments => List.unmodifiable(_apartments);
 
   Future<void> _init() async {
     try {
+      // Initial fetch
       final fetched = await _repository.fetchApartments();
       _apartments
         ..clear()
         ..addAll(fetched);
       notifyListeners();
+
+      // Subscribe to realtime updates
+      _subscription = _repository.subscribeToApartments().listen(
+        (apartments) {
+          _apartments
+            ..clear()
+            ..addAll(apartments);
+          notifyListeners();
+        },
+        onError: (error) {
+          debugPrint('Realtime subscription error: $error');
+        },
+      );
     } catch (error, stackTrace) {
       debugPrint('Failed to load apartments from repository: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -171,25 +208,24 @@ class MyApartmentsController extends ChangeNotifier {
   }
 
   Future<void> addApartment(Apartment apartment) async {
-    _apartments.add(apartment);
-    notifyListeners();
     await _repository.createApartment(apartment);
+    // Realtime subscription will update the list automatically
   }
 
   Future<void> updateApartment(String id, Apartment updatedApartment) async {
-    final index = _apartments.indexWhere((apartment) => apartment.id == id);
-    if (index == -1) {
-      return;
-    }
-    _apartments[index] = updatedApartment;
-    notifyListeners();
     await _repository.updateApartment(updatedApartment);
+    // Realtime subscription will update the list automatically
   }
 
   Future<void> removeApartment(String id) async {
-    _apartments.removeWhere((apartment) => apartment.id == id);
-    notifyListeners();
     await _repository.deleteApartment(id);
+    // Realtime subscription will update the list automatically
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 }
 
@@ -403,7 +439,8 @@ class _ApartmentCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                const Icon(Icons.place_outlined, size: 18, color: Colors.black54),
+                const Icon(Icons.place_outlined,
+                    size: 18, color: Colors.black54),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -568,7 +605,8 @@ class _ApartmentFormSheetState extends State<ApartmentFormSheet> {
 
     if (bedrooms == null || rent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter valid bedrooms and rent values.')),
+        const SnackBar(
+            content: Text('Please enter valid bedrooms and rent values.')),
       );
       return;
     }
@@ -730,7 +768,9 @@ class _ApartmentFormSheetState extends State<ApartmentFormSheet> {
                     child: FilledButton(
                       onPressed: _submit,
                       child: Text(
-                        widget.initialDraft.name.isEmpty ? 'Create' : 'Save changes',
+                        widget.initialDraft.name.isEmpty
+                            ? 'Create'
+                            : 'Save changes',
                       ),
                     ),
                   ),
