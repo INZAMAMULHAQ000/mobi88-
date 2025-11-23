@@ -1,232 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'supabase_config.dart';
-
-enum RoomStatus { ready, occupied, cleaning }
-
-extension RoomStatusX on RoomStatus {
-  String get label {
-    switch (this) {
-      case RoomStatus.ready:
-        return 'Ready';
-      case RoomStatus.occupied:
-        return 'Occupied';
-      case RoomStatus.cleaning:
-        return 'Cleaning';
-    }
-  }
-
-  Color get color {
-    switch (this) {
-      case RoomStatus.ready:
-        return const Color(0xFF2D6A4F);
-      case RoomStatus.occupied:
-        return const Color(0xFF1D4ED8);
-      case RoomStatus.cleaning:
-        return const Color(0xFFD97706);
-    }
-  }
-}
-
-class Room {
-  const Room({
-    required this.id,
-    required this.name,
-    required this.floor,
-    required this.capacity,
-    required this.nightlyRate,
-    required this.status,
-    this.notes,
-  });
-
-  final String id;
-  final String name;
-  final String floor;
-  final int capacity;
-  final double nightlyRate;
-  final RoomStatus status;
-  final String? notes;
-
-  Room copyWith({
-    String? name,
-    String? floor,
-    int? capacity,
-    double? nightlyRate,
-    RoomStatus? status,
-    String? notes,
-  }) {
-    return Room(
-      id: id,
-      name: name ?? this.name,
-      floor: floor ?? this.floor,
-      capacity: capacity ?? this.capacity,
-      nightlyRate: nightlyRate ?? this.nightlyRate,
-      status: status ?? this.status,
-      notes: notes ?? this.notes,
-    );
-  }
-}
-
-abstract class RoomsRepository {
-  const RoomsRepository();
-
-  static final RoomsRepository instance =
-      SupabaseRoomsRepository(SupabaseConfig.client);
-
-  Future<List<Room>> fetchRooms();
-  Future<void> createRoom(Room room);
-  Future<void> updateRoom(Room room);
-  Future<void> deleteRoom(String id);
-
-  /// Subscribe to realtime changes
-  Stream<List<Room>> subscribeToRooms();
-}
-
-class SupabaseRoomsRepository implements RoomsRepository {
-  SupabaseRoomsRepository(this._client);
-
-  final SupabaseClient _client;
-  static const String _tableName = 'rooms';
-
-  @override
-  Future<List<Room>> fetchRooms() async {
-    final response = await _client.from(_tableName).select().order('name');
-
-    return (response as List)
-        .map((json) => _fromJson(json))
-        .whereType<Room>()
-        .toList();
-  }
-
-  @override
-  Future<void> createRoom(Room room) async {
-    await _client.from(_tableName).insert(_toJson(room));
-  }
-
-  @override
-  Future<void> updateRoom(Room room) async {
-    await _client.from(_tableName).update(_toJson(room)).eq('id', room.id);
-  }
-
-  @override
-  Future<void> deleteRoom(String id) async {
-    await _client.from(_tableName).delete().eq('id', id);
-  }
-
-  @override
-  Stream<List<Room>> subscribeToRooms() {
-    return _client
-        .from(_tableName)
-        .stream(primaryKey: ['id'])
-        .order('name')
-        .map((data) =>
-            data.map((json) => _fromJson(json)).whereType<Room>().toList());
-  }
-
-  Map<String, dynamic> _toJson(Room room) {
-    return {
-      'id': room.id,
-      'name': room.name,
-      'floor': room.floor,
-      'capacity': room.capacity,
-      'nightly_rate': room.nightlyRate,
-      'status': room.status.name,
-      'notes': room.notes,
-    };
-  }
-
-  Room? _fromJson(Map<String, dynamic> json) {
-    try {
-      final statusName = json['status'] as String?;
-      final status = RoomStatus.values.firstWhere(
-        (value) => value.name == statusName,
-        orElse: () => RoomStatus.ready,
-      );
-
-      return Room(
-        id: json['id'] as String,
-        name: (json['name'] as String?) ?? 'Unnamed room',
-        floor: (json['floor'] as String?) ?? 'Unknown floor',
-        capacity: (json['capacity'] as num?)?.toInt() ?? 1,
-        nightlyRate: (json['nightly_rate'] as num?)?.toDouble() ?? 0,
-        status: status,
-        notes: json['notes'] as String?,
-      );
-    } catch (e) {
-      debugPrint('Error parsing room: $e');
-      return null;
-    }
-  }
-}
-
-class MyRoomsController extends ChangeNotifier {
-  MyRoomsController({List<Room>? seed, RoomsRepository? repository})
-      : _repository = repository ?? RoomsRepository.instance {
-    _rooms = List.of(seed ?? const []);
-    _init();
-  }
-
-  final RoomsRepository _repository;
-  late final List<Room> _rooms;
-  StreamSubscription<List<Room>>? _subscription;
-
-  List<Room> get rooms => List.unmodifiable(_rooms);
-
-  Future<void> _init() async {
-    try {
-      // Initial fetch
-      final fetched = await _repository.fetchRooms();
-      _rooms
-        ..clear()
-        ..addAll(fetched);
-      notifyListeners();
-
-      // Subscribe to realtime updates
-      _subscription = _repository.subscribeToRooms().listen(
-        (rooms) {
-          _rooms
-            ..clear()
-            ..addAll(rooms);
-          notifyListeners();
-        },
-        onError: (error) {
-          debugPrint('Realtime subscription error: $error');
-        },
-      );
-    } catch (error, stackTrace) {
-      debugPrint('Failed to load rooms from repository: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
-  }
-
-  Future<void> addRoom(Room room) async {
-    await _repository.createRoom(room);
-    // Realtime subscription will update the list automatically
-  }
-
-  Future<void> updateRoom(String id, Room updatedRoom) async {
-    await _repository.updateRoom(updatedRoom);
-    // Realtime subscription will update the list automatically
-  }
-
-  Future<void> removeRoom(String id) async {
-    await _repository.deleteRoom(id);
-    // Realtime subscription will update the list automatically
-  }
-
-  @override
-  void dispose() {
-    _subscription?.cancel();
-    super.dispose();
-  }
-}
+import 'models/room.dart';
+import 'controllers/room_controller.dart';
 
 class MyRoomsScreen extends StatefulWidget {
   const MyRoomsScreen({super.key, required this.controller});
 
-  final MyRoomsController controller;
+  final RoomController controller;
 
   @override
   State<MyRoomsScreen> createState() => _MyRoomsScreenState();
@@ -258,6 +37,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     final room = Room(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: draft.name.trim(),
+      apartmentId: 'apt-1a', // Default to apartment 1a for now
       floor: draft.floor.trim(),
       capacity: draft.capacity,
       nightlyRate: draft.nightlyRate,
@@ -265,7 +45,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
     );
 
-    widget.controller.addRoom(room);
+    await widget.controller.createRoom(room);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Room created')),
@@ -297,7 +77,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
     );
 
-    widget.controller.updateRoom(room.id, updated);
+    await widget.controller.updateRoom(updated);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Room updated')),
     );
@@ -327,7 +107,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      widget.controller.removeRoom(room.id);
+      await widget.controller.deleteRoom(room.id);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Room deleted')),
       );

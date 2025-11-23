@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -10,6 +9,8 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_config.dart';
+import 'models/guest.dart';
+import 'controllers/guest_controller.dart';
 
 const Object _guestDocumentUnset = Object();
 const List<String> _allowedDocumentExtensions = [
@@ -103,183 +104,6 @@ String _humanReadableFileSize(int bytes) {
         background: const Color(0xFFE5E7EB),
       );
   }
-}
-
-class GuestDocument {
-  const GuestDocument({
-    required this.id,
-    required this.title,
-    required this.uploadedAt,
-    required this.fileName,
-    required this.fileExtension,
-    required this.fileSize,
-    this.fileBytes,
-    this.filePath,
-    this.note,
-  });
-
-  final String id;
-  final String title;
-  final DateTime uploadedAt;
-  final String fileName;
-  final String fileExtension;
-  final int fileSize;
-  final Uint8List? fileBytes;
-  final String? filePath;
-  final String? note;
-
-  GuestDocument copyWith({
-    String? title,
-    DateTime? uploadedAt,
-    Object? note = _guestDocumentUnset,
-    String? fileName,
-    String? fileExtension,
-    int? fileSize,
-    Uint8List? fileBytes,
-    Object? filePath = _guestDocumentUnset,
-  }) {
-    return GuestDocument(
-      id: id,
-      title: title ?? this.title,
-      uploadedAt: uploadedAt ?? this.uploadedAt,
-      fileName: fileName ?? this.fileName,
-      fileExtension: fileExtension ?? this.fileExtension,
-      fileSize: fileSize ?? this.fileSize,
-      fileBytes: fileBytes ?? this.fileBytes,
-      filePath: identical(filePath, _guestDocumentUnset)
-          ? this.filePath
-          : filePath as String?,
-      note: identical(note, _guestDocumentUnset) ? this.note : note as String?,
-    );
-  }
-}
-
-class PaymentRecord {
-  const PaymentRecord({
-    required this.id,
-    required this.amount,
-    required this.paidAt,
-    required this.method,
-    this.reference,
-  });
-
-  final String id;
-  final double amount;
-  final DateTime paidAt;
-  final String method;
-  final String? reference;
-
-  PaymentRecord copyWith({
-    double? amount,
-    DateTime? paidAt,
-    String? method,
-    String? reference,
-  }) {
-    return PaymentRecord(
-      id: id,
-      amount: amount ?? this.amount,
-      paidAt: paidAt ?? this.paidAt,
-      method: method ?? this.method,
-      reference: reference ?? this.reference,
-    );
-  }
-}
-
-class Guest {
-  Guest({
-    required this.id,
-    required this.fullName,
-    required this.apartment,
-    required this.phoneNumber,
-    this.email,
-    required this.contractStart,
-    required this.contractEnd,
-    required this.monthlyRent,
-    required this.securityDeposit,
-    required List<GuestDocument> documents,
-    required List<PaymentRecord> payments,
-    this.notes,
-  })  : documents = List.unmodifiable(documents),
-        payments = List.unmodifiable(payments);
-
-  final String id;
-  final String fullName;
-  final String apartment;
-  final String phoneNumber;
-  final String? email;
-  final DateTime contractStart;
-  final DateTime contractEnd;
-  final double monthlyRent;
-  final double securityDeposit;
-  final List<GuestDocument> documents;
-  final List<PaymentRecord> payments;
-  final String? notes;
-
-  Guest copyWith({
-    String? fullName,
-    String? apartment,
-    String? phoneNumber,
-    String? email,
-    DateTime? contractStart,
-    DateTime? contractEnd,
-    double? monthlyRent,
-    double? securityDeposit,
-    List<GuestDocument>? documents,
-    List<PaymentRecord>? payments,
-    String? notes,
-  }) {
-    return Guest(
-      id: id,
-      fullName: fullName ?? this.fullName,
-      apartment: apartment ?? this.apartment,
-      phoneNumber: phoneNumber ?? this.phoneNumber,
-      email: email ?? this.email,
-      contractStart: contractStart ?? this.contractStart,
-      contractEnd: contractEnd ?? this.contractEnd,
-      monthlyRent: monthlyRent ?? this.monthlyRent,
-      securityDeposit: securityDeposit ?? this.securityDeposit,
-      documents: documents ?? this.documents,
-      payments: payments ?? this.payments,
-      notes: notes ?? this.notes,
-    );
-  }
-
-  int get _contractDurationInDays {
-    final diff = contractEnd.difference(contractStart).inDays;
-    return math.max(diff, 1);
-  }
-
-  double contractProgress(DateTime reference) {
-    if (reference.isBefore(contractStart)) {
-      return 0;
-    }
-    if (reference.isAfter(contractEnd)) {
-      return 1;
-    }
-    final elapsed = reference.difference(contractStart).inDays;
-    return elapsed / _contractDurationInDays;
-  }
-
-  int daysRemaining(DateTime reference) {
-    return contractEnd.difference(reference).inDays;
-  }
-
-  int get contractDurationMonths {
-    final yearDiff = contractEnd.year - contractStart.year;
-    final monthDiff = contractEnd.month - contractStart.month;
-    var months = yearDiff * 12 + monthDiff;
-    if (contractEnd.day >= contractStart.day) {
-      months += 1;
-    }
-    return math.max(months, 1);
-  }
-
-  double get contractValue => monthlyRent * contractDurationMonths;
-
-  double get totalPaid =>
-      payments.fold(0, (sum, payment) => sum + payment.amount);
-
-  double get outstandingBalance => math.max(contractValue - totalPaid, 0);
 }
 
 abstract class GuestsRepository {
@@ -633,7 +457,7 @@ class MyGuestsController extends ChangeNotifier {
 class MyGuestsScreen extends StatefulWidget {
   const MyGuestsScreen({super.key, required this.controller});
 
-  final MyGuestsController controller;
+  final GuestController controller;
 
   @override
   State<MyGuestsScreen> createState() => _MyGuestsScreenState();
@@ -678,7 +502,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
       notes: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
     );
 
-    widget.controller.addGuest(guest);
+    await widget.controller.createGuest(guest);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Guest added')),
     );
@@ -709,7 +533,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
       notes: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
     );
 
-    widget.controller.updateGuest(guest.id, updated);
+    await widget.controller.updateGuest(updated);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Guest updated')),
     );
@@ -737,7 +561,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      widget.controller.removeGuest(guest.id);
+      await widget.controller.deleteGuest(guest.id);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${guest.fullName} removed')),
       );

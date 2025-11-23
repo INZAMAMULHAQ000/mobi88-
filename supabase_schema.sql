@@ -26,6 +26,7 @@ CREATE INDEX IF NOT EXISTS idx_apartments_name ON apartments(name);
 CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    apartment_id TEXT NOT NULL REFERENCES apartments(id) ON DELETE CASCADE,
     floor TEXT NOT NULL,
     capacity INTEGER NOT NULL DEFAULT 1,
     nightly_rate NUMERIC NOT NULL DEFAULT 0,
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS rooms (
 -- Add index for faster queries
 CREATE INDEX IF NOT EXISTS idx_rooms_status ON rooms(status);
 CREATE INDEX IF NOT EXISTS idx_rooms_name ON rooms(name);
+CREATE INDEX IF NOT EXISTS idx_rooms_apartment_id ON rooms(apartment_id);
 
 -- ============================================
 -- 3. GUESTS TABLE
@@ -45,7 +47,8 @@ CREATE INDEX IF NOT EXISTS idx_rooms_name ON rooms(name);
 CREATE TABLE IF NOT EXISTS guests (
     id TEXT PRIMARY KEY,
     full_name TEXT NOT NULL,
-    apartment TEXT NOT NULL,
+    apartment_id TEXT REFERENCES apartments(id) ON DELETE SET NULL,
+    room_id TEXT REFERENCES rooms(id) ON DELETE SET NULL,
     phone_number TEXT NOT NULL,
     email TEXT,
     contract_start TIMESTAMP WITH TIME ZONE NOT NULL,
@@ -59,7 +62,8 @@ CREATE TABLE IF NOT EXISTS guests (
 
 -- Add indexes for faster queries
 CREATE INDEX IF NOT EXISTS idx_guests_full_name ON guests(full_name);
-CREATE INDEX IF NOT EXISTS idx_guests_apartment ON guests(apartment);
+CREATE INDEX IF NOT EXISTS idx_guests_apartment_id ON guests(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_guests_room_id ON guests(room_id);
 CREATE INDEX IF NOT EXISTS idx_guests_contract_end ON guests(contract_end);
 
 -- ============================================
@@ -175,37 +179,51 @@ CREATE TRIGGER update_guests_updated_at BEFORE UPDATE ON guests
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- ============================================
--- 10. SAMPLE DATA (Optional - for testing)
+-- 10. SEED DATA WITH PROPER RELATIONSHIPS
 -- ============================================
--- Uncomment to insert sample data
+-- This creates the example data structure you requested:
+-- Apartment 1a with 10 rooms (X-a1 to X-a10) and guests in specific rooms
 
-/*
 -- Sample Apartments
 INSERT INTO apartments (id, name, address, bedrooms, monthly_rent, status, notes) VALUES
-('apt-001', 'Victoria Island Suites', '12 Admiralty Way, Lekki Phase 1', 3, 650000, 'occupied', 'Renewal due December 15th'),
+('apt-1a', '1a', '12 Admiralty Way, Lekki Phase 1', 10, 650000, 'occupied', 'Main apartment with 10 rooms'),
 ('apt-002', 'Palm Grove Residences', '45B Awolowo Road, Ikoyi', 2, 450000, 'available', 'Schedule viewing with potential tenant'),
 ('apt-003', 'Harbour View Loft', '8 Marina Street, Oniru Estate', 1, 320000, 'maintenance', 'Deep cleaning in progress');
 
--- Sample Rooms
-INSERT INTO rooms (id, name, floor, capacity, nightly_rate, status, notes) VALUES
-('room-101', 'Executive Suite 101', '10', 2, 95000, 'occupied', 'VIP guest checkout on Friday'),
-('room-205', 'Deluxe Room 205', '12', 3, 62000, 'ready', 'Welcome basket prepared'),
-('room-308', 'Standard Room 308', 'Executive Wing', 1, 45000, 'cleaning', 'Deep clean scheduled 3 PM');
+-- Sample Rooms for Apartment 1a (X-a1 to X-a10)
+INSERT INTO rooms (id, name, apartment_id, floor, capacity, nightly_rate, status, notes) VALUES
+('room-x-a1', 'X-a1', 'apt-1a', '1st Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a2', 'X-a2', 'apt-1a', '1st Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a3', 'X-a3', 'apt-1a', '1st Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a4', 'X-a4', 'apt-1a', '1st Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a5', 'X-a5', 'apt-1a', '2nd Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a6', 'X-a6', 'apt-1a', '2nd Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a7', 'X-a7', 'apt-1a', '2nd Floor', 2, 45000, 'occupied', 'Room with guests'),
+('room-x-a8', 'X-a8', 'apt-1a', '2nd Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a9', 'X-a9', 'apt-1a', '3rd Floor', 2, 45000, 'ready', 'Standard room'),
+('room-x-a10', 'X-a10', 'apt-1a', '3rd Floor', 2, 45000, 'ready', 'Standard room');
 
--- Sample Guests
-INSERT INTO guests (id, full_name, apartment, phone_number, email, contract_start, contract_end, monthly_rent, security_deposit, notes) VALUES
-('guest-001', 'Amina Yusuf', 'Victoria Island Suites', '+234 803 123 4567', 'amina.yusuf@example.com', NOW() - INTERVAL '120 days', NOW() + INTERVAL '245 days', 650000, 650000, 'Prefers monthly reminders via WhatsApp.'),
-('guest-002', 'John Obi', 'Palm Grove Residences', '+234 809 555 2211', NULL, NOW() - INTERVAL '280 days', NOW() + INTERVAL '80 days', 450000, 450000, 'Has outstanding utility bills to settle.');
+-- Additional rooms for other apartments
+INSERT INTO rooms (id, name, apartment_id, floor, capacity, nightly_rate, status, notes) VALUES
+('room-205', 'Deluxe Room 205', 'apt-002', '2nd Floor', 3, 62000, 'ready', 'Welcome basket prepared'),
+('room-308', 'Standard Room 308', 'apt-003', '3rd Floor', 1, 45000, 'cleaning', 'Deep clean scheduled 3 PM');
+
+-- Sample Guests (Guest 01 and Guest 02 in room X-a7)
+INSERT INTO guests (id, full_name, apartment_id, room_id, phone_number, email, contract_start, contract_end, monthly_rent, security_deposit, notes) VALUES
+('guest-001', 'Guest 01', 'apt-1a', 'room-x-a7', '+234 803 123 4567', 'guest01@example.com', NOW() - INTERVAL '120 days', NOW() + INTERVAL '245 days', 22500, 45000, 'Sharing room X-a7 with Guest 02'),
+('guest-002', 'Guest 02', 'apt-1a', 'room-x-a7', '+234 809 555 2211', 'guest02@example.com', NOW() - INTERVAL '100 days', NOW() + INTERVAL '265 days', 22500, 45000, 'Sharing room X-a7 with Guest 01'),
+('guest-003', 'John Obi', 'apt-002', 'room-205', '+234 809 555 3333', 'john.obi@example.com', NOW() - INTERVAL '280 days', NOW() + INTERVAL '80 days', 450000, 450000, 'Has outstanding utility bills to settle.');
 
 -- Sample Guest Documents
 INSERT INTO guest_documents (id, guest_id, title, uploaded_at, file_name, file_extension, file_size, note) VALUES
-('doc-001', 'guest-001', 'Signed tenancy agreement', NOW() - INTERVAL '120 days', 'signed-tenancy-agreement.pdf', 'pdf', 256000, 'Expires with contract');
+('doc-001', 'guest-001', 'Signed tenancy agreement', NOW() - INTERVAL '120 days', 'guest01-agreement.pdf', 'pdf', 256000, 'Expires with contract'),
+('doc-002', 'guest-002', 'Signed tenancy agreement', NOW() - INTERVAL '100 days', 'guest02-agreement.pdf', 'pdf', 245000, 'Expires with contract');
 
 -- Sample Guest Payments
 INSERT INTO guest_payments (id, guest_id, amount, paid_at, method, reference) VALUES
-('pay-001', 'guest-001', 650000, NOW() - INTERVAL '30 days', 'Bank transfer', 'INV-0123'),
-('pay-002', 'guest-002', 450000, NOW() - INTERVAL '20 days', 'POS payment', NULL);
-*/
+('pay-001', 'guest-001', 22500, NOW() - INTERVAL '30 days', 'Bank transfer', 'INV-0123'),
+('pay-002', 'guest-002', 22500, NOW() - INTERVAL '30 days', 'Bank transfer', 'INV-0124'),
+('pay-003', 'guest-003', 450000, NOW() - INTERVAL '20 days', 'POS payment', NULL);
 
 -- ============================================
 -- SETUP COMPLETE!

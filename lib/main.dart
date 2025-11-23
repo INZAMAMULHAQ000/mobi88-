@@ -3,20 +3,26 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 
 import 'supabase_config.dart';
+import 'repositories/data_repository.dart';
+import 'controllers/apartment_controller.dart';
+import 'controllers/room_controller.dart';
+import 'controllers/guest_controller.dart';
 import 'my_apartments_screen.dart';
 import 'my_rooms_screen.dart';
-import 'my_guests_screen.dart';
+import 'simple_guests_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SupabaseConfig.initialize();
+
+  // Initialize the data repository
+  await DataRepository().initialize();
+
   runApp(const ApartmentMgmtApp());
 }
 
 class ApartmentMgmtApp extends StatelessWidget {
-  const ApartmentMgmtApp({super.key, this.apartmentsRepository});
-
-  final ApartmentsRepository? apartmentsRepository;
+  const ApartmentMgmtApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -32,15 +38,13 @@ class ApartmentMgmtApp extends StatelessWidget {
               displayColor: const Color(0xFF1B1F3B),
             ),
       ),
-      home: ManagementDashboard(apartmentsRepository: apartmentsRepository),
+      home: const ManagementDashboard(),
     );
   }
 }
 
 class ManagementDashboard extends StatefulWidget {
-  const ManagementDashboard({super.key, this.apartmentsRepository});
-
-  final ApartmentsRepository? apartmentsRepository;
+  const ManagementDashboard({super.key});
 
   @override
   State<ManagementDashboard> createState() => _ManagementDashboardState();
@@ -48,132 +52,18 @@ class ManagementDashboard extends StatefulWidget {
 
 class _ManagementDashboardState extends State<ManagementDashboard> {
   late final List<_DashboardSection> _sections;
-  late final MyApartmentsController _apartmentsController;
-  late final MyRoomsController _roomsController;
-  late final MyGuestsController _guestsController;
+  late final ApartmentController _apartmentsController;
+  late final RoomController _roomsController;
+  late final GuestController _guestsController;
 
   @override
   void initState() {
     super.initState();
-    _apartmentsController = MyApartmentsController(
-      seed: const [
-        Apartment(
-          id: 'apt-001',
-          name: 'Victoria Island Suites',
-          address: '12 Admiralty Way, Lekki Phase 1',
-          bedrooms: 3,
-          monthlyRent: 650000,
-          status: ApartmentStatus.occupied,
-          notes: 'Renewal due December 15th',
-        ),
-        Apartment(
-          id: 'apt-002',
-          name: 'Palm Grove Residences',
-          address: '45B Awolowo Road, Ikoyi',
-          bedrooms: 2,
-          monthlyRent: 450000,
-          status: ApartmentStatus.available,
-          notes: 'Schedule viewing with potential tenant',
-        ),
-        Apartment(
-          id: 'apt-003',
-          name: 'Harbour View Loft',
-          address: '8 Marina Street, Oniru Estate',
-          bedrooms: 1,
-          monthlyRent: 320000,
-          status: ApartmentStatus.maintenance,
-          notes: 'Deep cleaning in progress',
-        ),
-      ],
-      repository: widget.apartmentsRepository,
-    );
-    _roomsController = MyRoomsController(
-      seed: const [
-        Room(
-          id: 'room-101',
-          name: 'Executive Suite 101',
-          floor: '10',
-          capacity: 2,
-          nightlyRate: 95000,
-          status: RoomStatus.occupied,
-          notes: 'VIP guest checkout on Friday',
-        ),
-        Room(
-          id: 'room-205',
-          name: 'Deluxe Room 205',
-          floor: '12',
-          capacity: 3,
-          nightlyRate: 62000,
-          status: RoomStatus.ready,
-          notes: 'Welcome basket prepared',
-        ),
-        Room(
-          id: 'room-308',
-          name: 'Standard Room 308',
-          floor: 'Executive Wing',
-          capacity: 1,
-          nightlyRate: 45000,
-          status: RoomStatus.cleaning,
-          notes: 'Deep clean scheduled 3 PM',
-        ),
-      ],
-    );
-    _guestsController = MyGuestsController(
-      seed: [
-        Guest(
-          id: 'guest-001',
-          fullName: 'Amina Yusuf',
-          apartment: 'Victoria Island Suites',
-          phoneNumber: '+234 803 123 4567',
-          email: 'amina.yusuf@example.com',
-          contractStart: DateTime.now().subtract(const Duration(days: 120)),
-          contractEnd: DateTime.now().add(const Duration(days: 245)),
-          monthlyRent: 650000,
-          securityDeposit: 650000,
-          documents: [
-            GuestDocument(
-              id: 'doc-001',
-              title: 'Signed tenancy agreement',
-              uploadedAt: DateTime.now().subtract(Duration(days: 120)),
-              fileName: 'signed-tenancy-agreement.pdf',
-              fileExtension: 'pdf',
-              fileSize: 256000,
-              note: 'Expires with contract',
-            ),
-          ],
-          payments: [
-            PaymentRecord(
-              id: 'pay-001',
-              amount: 650000,
-              paidAt: DateTime.now().subtract(Duration(days: 30)),
-              method: 'Bank transfer',
-              reference: 'INV-0123',
-            ),
-          ],
-          notes: 'Prefers monthly reminders via WhatsApp.',
-        ),
-        Guest(
-          id: 'guest-002',
-          fullName: 'John Obi',
-          apartment: 'Palm Grove Residences',
-          phoneNumber: '+234 809 555 2211',
-          contractStart: DateTime.now().subtract(const Duration(days: 280)),
-          contractEnd: DateTime.now().add(const Duration(days: 80)),
-          monthlyRent: 450000,
-          securityDeposit: 450000,
-          documents: const [],
-          payments: [
-            PaymentRecord(
-              id: 'pay-002',
-              amount: 450000,
-              paidAt: DateTime.now().subtract(Duration(days: 20)),
-              method: 'POS payment',
-            ),
-          ],
-          notes: 'Has outstanding utility bills to settle.',
-        ),
-      ],
-    );
+
+    // Initialize controllers that use real-time data from Supabase
+    _apartmentsController = ApartmentController();
+    _roomsController = RoomController();
+    _guestsController = GuestController();
 
     _sections = [
       _DashboardSection(
@@ -231,7 +121,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
     if (section.title == 'My Guests') {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => MyGuestsScreen(controller: _guestsController),
+          builder: (_) => SimpleGuestsScreen(controller: _guestsController),
         ),
       );
       return;

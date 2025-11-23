@@ -1,238 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'supabase_config.dart';
-
-enum ApartmentStatus { available, occupied, maintenance }
-
-extension ApartmentStatusX on ApartmentStatus {
-  String get label {
-    switch (this) {
-      case ApartmentStatus.available:
-        return 'Available';
-      case ApartmentStatus.occupied:
-        return 'Occupied';
-      case ApartmentStatus.maintenance:
-        return 'Maintenance';
-    }
-  }
-
-  Color get color {
-    switch (this) {
-      case ApartmentStatus.available:
-        return const Color(0xFF2D6A4F);
-      case ApartmentStatus.occupied:
-        return const Color(0xFF1D4ED8);
-      case ApartmentStatus.maintenance:
-        return const Color(0xFFD97706);
-    }
-  }
-}
-
-class Apartment {
-  const Apartment({
-    required this.id,
-    required this.name,
-    required this.address,
-    required this.bedrooms,
-    required this.monthlyRent,
-    required this.status,
-    this.notes,
-  });
-
-  final String id;
-  final String name;
-  final String address;
-  final int bedrooms;
-  final double monthlyRent;
-  final ApartmentStatus status;
-  final String? notes;
-
-  Apartment copyWith({
-    String? name,
-    String? address,
-    int? bedrooms,
-    double? monthlyRent,
-    ApartmentStatus? status,
-    String? notes,
-  }) {
-    return Apartment(
-      id: id,
-      name: name ?? this.name,
-      address: address ?? this.address,
-      bedrooms: bedrooms ?? this.bedrooms,
-      monthlyRent: monthlyRent ?? this.monthlyRent,
-      status: status ?? this.status,
-      notes: notes ?? this.notes,
-    );
-  }
-}
-
-abstract class ApartmentsRepository {
-  const ApartmentsRepository();
-
-  static final ApartmentsRepository instance =
-      SupabaseApartmentsRepository(SupabaseConfig.client);
-
-  Future<List<Apartment>> fetchApartments();
-  Future<void> createApartment(Apartment apartment);
-  Future<void> updateApartment(Apartment apartment);
-  Future<void> deleteApartment(String id);
-
-  /// Subscribe to realtime changes
-  Stream<List<Apartment>> subscribeToApartments();
-}
-
-class SupabaseApartmentsRepository implements ApartmentsRepository {
-  SupabaseApartmentsRepository(this._client);
-
-  final SupabaseClient _client;
-  static const String _tableName = 'apartments';
-
-  @override
-  Future<List<Apartment>> fetchApartments() async {
-    final response = await _client.from(_tableName).select().order('name');
-
-    return (response as List)
-        .map((json) => _fromJson(json))
-        .whereType<Apartment>()
-        .toList();
-  }
-
-  @override
-  Future<void> createApartment(Apartment apartment) async {
-    await _client.from(_tableName).insert(_toJson(apartment));
-  }
-
-  @override
-  Future<void> updateApartment(Apartment apartment) async {
-    await _client
-        .from(_tableName)
-        .update(_toJson(apartment))
-        .eq('id', apartment.id);
-  }
-
-  @override
-  Future<void> deleteApartment(String id) async {
-    await _client.from(_tableName).delete().eq('id', id);
-  }
-
-  @override
-  Stream<List<Apartment>> subscribeToApartments() {
-    return _client
-        .from(_tableName)
-        .stream(primaryKey: ['id'])
-        .order('name')
-        .map((data) => data
-            .map((json) => _fromJson(json))
-            .whereType<Apartment>()
-            .toList());
-  }
-
-  Map<String, dynamic> _toJson(Apartment apartment) {
-    return {
-      'id': apartment.id,
-      'name': apartment.name,
-      'address': apartment.address,
-      'bedrooms': apartment.bedrooms,
-      'monthly_rent': apartment.monthlyRent,
-      'status': apartment.status.name,
-      'notes': apartment.notes,
-    };
-  }
-
-  Apartment? _fromJson(Map<String, dynamic> json) {
-    try {
-      final statusName = json['status'] as String?;
-      final status = ApartmentStatus.values.firstWhere(
-        (value) => value.name == statusName,
-        orElse: () => ApartmentStatus.available,
-      );
-
-      return Apartment(
-        id: json['id'] as String,
-        name: (json['name'] as String?) ?? 'Unnamed apartment',
-        address: (json['address'] as String?) ?? 'Unknown address',
-        bedrooms: (json['bedrooms'] as num?)?.toInt() ?? 0,
-        monthlyRent: (json['monthly_rent'] as num?)?.toDouble() ?? 0,
-        status: status,
-        notes: json['notes'] as String?,
-      );
-    } catch (e) {
-      debugPrint('Error parsing apartment: $e');
-      return null;
-    }
-  }
-}
-
-class MyApartmentsController extends ChangeNotifier {
-  MyApartmentsController(
-      {List<Apartment>? seed, ApartmentsRepository? repository})
-      : _repository = repository ?? ApartmentsRepository.instance {
-    _apartments = List.of(seed ?? const []);
-    _init();
-  }
-
-  final ApartmentsRepository _repository;
-  late final List<Apartment> _apartments;
-  StreamSubscription<List<Apartment>>? _subscription;
-
-  List<Apartment> get apartments => List.unmodifiable(_apartments);
-
-  Future<void> _init() async {
-    try {
-      // Initial fetch
-      final fetched = await _repository.fetchApartments();
-      _apartments
-        ..clear()
-        ..addAll(fetched);
-      notifyListeners();
-
-      // Subscribe to realtime updates
-      _subscription = _repository.subscribeToApartments().listen(
-        (apartments) {
-          _apartments
-            ..clear()
-            ..addAll(apartments);
-          notifyListeners();
-        },
-        onError: (error) {
-          debugPrint('Realtime subscription error: $error');
-        },
-      );
-    } catch (error, stackTrace) {
-      debugPrint('Failed to load apartments from repository: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
-  }
-
-  Future<void> addApartment(Apartment apartment) async {
-    await _repository.createApartment(apartment);
-    // Realtime subscription will update the list automatically
-  }
-
-  Future<void> updateApartment(String id, Apartment updatedApartment) async {
-    await _repository.updateApartment(updatedApartment);
-    // Realtime subscription will update the list automatically
-  }
-
-  Future<void> removeApartment(String id) async {
-    await _repository.deleteApartment(id);
-    // Realtime subscription will update the list automatically
-  }
-
-  @override
-  void dispose() {
-    _subscription?.cancel();
-    super.dispose();
-  }
-}
+import 'models/apartment.dart';
+import 'controllers/apartment_controller.dart';
 
 class MyApartmentsScreen extends StatefulWidget {
   const MyApartmentsScreen({super.key, required this.controller});
 
-  final MyApartmentsController controller;
+  final ApartmentController controller;
 
   @override
   State<MyApartmentsScreen> createState() => _MyApartmentsScreenState();
@@ -271,7 +44,7 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
     );
 
-    await widget.controller.addApartment(apartment);
+    await widget.controller.createApartment(apartment);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Apartment created')),
@@ -303,7 +76,7 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
       notes: trimmedNotes.isEmpty ? null : trimmedNotes,
     );
 
-    await widget.controller.updateApartment(apartment.id, updated);
+    await widget.controller.updateApartment(updated);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Apartment updated')),
@@ -335,7 +108,7 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      await widget.controller.removeApartment(apartment.id);
+      await widget.controller.deleteApartment(apartment.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Apartment deleted')),

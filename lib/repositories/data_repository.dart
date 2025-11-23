@@ -1,0 +1,335 @@
+import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../supabase_config.dart';
+import '../models/apartment.dart';
+import '../models/room.dart';
+import '../models/guest.dart';
+
+class DataRepository {
+  static final DataRepository _instance = DataRepository._internal();
+  factory DataRepository() => _instance;
+  DataRepository._internal();
+
+  final SupabaseClient _client = SupabaseConfig.client;
+
+  // Stream controllers for real-time updates
+  final _apartmentsController = StreamController<List<Apartment>>.broadcast();
+  final _roomsController = StreamController<List<Room>>.broadcast();
+  final _guestsController = StreamController<List<Guest>>.broadcast();
+
+  // Cached data
+  List<Apartment> _apartments = [];
+  List<Room> _rooms = [];
+  List<Guest> _guests = [];
+
+  // Subscriptions for real-time updates
+  RealtimeChannel? _apartmentsSubscription;
+  RealtimeChannel? _roomsSubscription;
+  RealtimeChannel? _guestsSubscription;
+
+  // Getters for streams
+  Stream<List<Apartment>> get apartmentsStream => _apartmentsController.stream;
+  Stream<List<Room>> get roomsStream => _roomsController.stream;
+  Stream<List<Guest>> get guestsStream => _guestsController.stream;
+
+  // Getters for cached data
+  List<Apartment> get apartments => List.unmodifiable(_apartments);
+  List<Room> get rooms => List.unmodifiable(_rooms);
+  List<Guest> get guests => List.unmodifiable(_guests);
+
+  /// Initialize the repository and set up real-time subscriptions
+  Future<void> initialize() async {
+    await _loadInitialData();
+    _setupRealtimeSubscriptions();
+  }
+
+  /// Load initial data from Supabase
+  Future<void> _loadInitialData() async {
+    try {
+      // Load apartments
+      final apartmentsResponse =
+          await _client.from('apartments').select().order('name');
+
+      _apartments = (apartmentsResponse as List)
+          .map((json) => Apartment.fromJson(json))
+          .toList();
+      _apartmentsController.add(_apartments);
+
+      // Load rooms
+      final roomsResponse = await _client.from('rooms').select().order('name');
+
+      _rooms =
+          (roomsResponse as List).map((json) => Room.fromJson(json)).toList();
+      _roomsController.add(_rooms);
+
+      // Load guests with their documents and payments
+      final guestsResponse = await _client.from('guests').select('''
+            *,
+            guest_documents(*),
+            guest_payments(*)
+          ''').order('full_name');
+
+      _guests =
+          (guestsResponse as List).map((json) => Guest.fromJson(json)).toList();
+      _guestsController.add(_guests);
+    } catch (e) {
+      print('Error loading initial data: $e');
+      rethrow;
+    }
+  }
+
+  /// Set up real-time subscriptions for all tables
+  void _setupRealtimeSubscriptions() {
+    // Apartments subscription
+    _apartmentsSubscription = _client
+        .channel('apartments_changes')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'apartments',
+          callback: (payload) => _handleApartmentChange(payload),
+        )
+        .subscribe();
+
+    // Rooms subscription
+    _roomsSubscription = _client
+        .channel('rooms_changes')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'rooms',
+          callback: (payload) => _handleRoomChange(payload),
+        )
+        .subscribe();
+
+    // Guests subscription
+    _guestsSubscription = _client
+        .channel('guests_changes')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'guests',
+          callback: (payload) => _handleGuestChange(payload),
+        )
+        .subscribe();
+  }
+
+  /// Handle apartment changes from real-time subscription
+  void _handleApartmentChange(PostgresChangePayload payload) {
+    final eventType = payload.eventType;
+    final newRecord = payload.newRecord;
+    final oldRecord = payload.oldRecord;
+
+    switch (eventType) {
+      case PostgresChangeEvent.insert:
+        final apartment = Apartment.fromJson(newRecord);
+        _apartments.add(apartment);
+        _apartments.sort((a, b) => a.name.compareTo(b.name));
+        _apartmentsController.add(_apartments);
+        break;
+      case PostgresChangeEvent.update:
+        final apartment = Apartment.fromJson(newRecord);
+        final index = _apartments.indexWhere((a) => a.id == apartment.id);
+        if (index != -1) {
+          _apartments[index] = apartment;
+          _apartmentsController.add(_apartments);
+        }
+        break;
+      case PostgresChangeEvent.delete:
+        _apartments.removeWhere((a) => a.id == oldRecord['id']);
+        _apartmentsController.add(_apartments);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /// Handle room changes from real-time subscription
+  void _handleRoomChange(PostgresChangePayload payload) {
+    final eventType = payload.eventType;
+    final newRecord = payload.newRecord;
+    final oldRecord = payload.oldRecord;
+
+    switch (eventType) {
+      case PostgresChangeEvent.insert:
+        final room = Room.fromJson(newRecord);
+        _rooms.add(room);
+        _rooms.sort((a, b) => a.name.compareTo(b.name));
+        _roomsController.add(_rooms);
+        break;
+      case PostgresChangeEvent.update:
+        final room = Room.fromJson(newRecord);
+        final index = _rooms.indexWhere((r) => r.id == room.id);
+        if (index != -1) {
+          _rooms[index] = room;
+          _roomsController.add(_rooms);
+        }
+        break;
+      case PostgresChangeEvent.delete:
+        _rooms.removeWhere((r) => r.id == oldRecord['id']);
+        _roomsController.add(_rooms);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /// Handle guest changes from real-time subscription
+  void _handleGuestChange(PostgresChangePayload payload) {
+    final eventType = payload.eventType;
+    final newRecord = payload.newRecord;
+    final oldRecord = payload.oldRecord;
+
+    switch (eventType) {
+      case PostgresChangeEvent.insert:
+        _loadGuestWithRelations(newRecord['id']);
+        break;
+      case PostgresChangeEvent.update:
+        _loadGuestWithRelations(newRecord['id']);
+        break;
+      case PostgresChangeEvent.delete:
+        _guests.removeWhere((g) => g.id == oldRecord['id']);
+        _guestsController.add(_guests);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /// Load a specific guest with their relations
+  Future<void> _loadGuestWithRelations(String guestId) async {
+    try {
+      final response = await _client.from('guests').select('''
+            *,
+            guest_documents(*),
+            guest_payments(*)
+          ''').eq('id', guestId).single();
+
+      final guest = Guest.fromJson(response);
+      final index = _guests.indexWhere((g) => g.id == guest.id);
+
+      if (index != -1) {
+        _guests[index] = guest;
+      } else {
+        _guests.add(guest);
+        _guests.sort((a, b) => a.fullName.compareTo(b.fullName));
+      }
+
+      _guestsController.add(_guests);
+    } catch (e) {
+      print('Error loading guest with relations: $e');
+    }
+  }
+
+  // CRUD Operations for Apartments
+  Future<Apartment> createApartment(Apartment apartment) async {
+    final response = await _client
+        .from('apartments')
+        .insert(apartment.toJson())
+        .select()
+        .single();
+
+    return Apartment.fromJson(response);
+  }
+
+  Future<Apartment> updateApartment(Apartment apartment) async {
+    final response = await _client
+        .from('apartments')
+        .update(apartment.toJson())
+        .eq('id', apartment.id)
+        .select()
+        .single();
+
+    return Apartment.fromJson(response);
+  }
+
+  Future<void> deleteApartment(String apartmentId) async {
+    await _client.from('apartments').delete().eq('id', apartmentId);
+  }
+
+  // CRUD Operations for Rooms
+  Future<Room> createRoom(Room room) async {
+    final response =
+        await _client.from('rooms').insert(room.toJson()).select().single();
+
+    return Room.fromJson(response);
+  }
+
+  Future<Room> updateRoom(Room room) async {
+    final response = await _client
+        .from('rooms')
+        .update(room.toJson())
+        .eq('id', room.id)
+        .select()
+        .single();
+
+    return Room.fromJson(response);
+  }
+
+  Future<void> deleteRoom(String roomId) async {
+    await _client.from('rooms').delete().eq('id', roomId);
+  }
+
+  // CRUD Operations for Guests
+  Future<Guest> createGuest(Guest guest) async {
+    final response =
+        await _client.from('guests').insert(guest.toJson()).select().single();
+
+    return Guest.fromJson(response);
+  }
+
+  Future<Guest> updateGuest(Guest guest) async {
+    final response = await _client
+        .from('guests')
+        .update(guest.toJson())
+        .eq('id', guest.id)
+        .select()
+        .single();
+
+    return Guest.fromJson(response);
+  }
+
+  Future<void> deleteGuest(String guestId) async {
+    await _client.from('guests').delete().eq('id', guestId);
+  }
+
+  // Helper methods for relationships
+  List<Room> getRoomsForApartment(String apartmentId) {
+    return _rooms.where((room) => room.apartmentId == apartmentId).toList();
+  }
+
+  List<Guest> getGuestsForApartment(String apartmentId) {
+    return _guests.where((guest) => guest.apartmentId == apartmentId).toList();
+  }
+
+  List<Guest> getGuestsForRoom(String roomId) {
+    return _guests.where((guest) => guest.roomId == roomId).toList();
+  }
+
+  Apartment? getApartmentById(String apartmentId) {
+    try {
+      return _apartments.firstWhere((apt) => apt.id == apartmentId);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Room? getRoomById(String roomId) {
+    try {
+      return _rooms.firstWhere((room) => room.id == roomId);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Dispose of resources
+  void dispose() {
+    _apartmentsSubscription?.unsubscribe();
+    _roomsSubscription?.unsubscribe();
+    _guestsSubscription?.unsubscribe();
+
+    _apartmentsController.close();
+    _roomsController.close();
+    _guestsController.close();
+  }
+}
