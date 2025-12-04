@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -10,9 +9,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_config.dart';
 import 'models/guest.dart';
-import 'controllers/guest_controller.dart';
-
-const Object _guestDocumentUnset = Object();
 const List<String> _allowedDocumentExtensions = [
   'pdf',
   'doc',
@@ -317,6 +313,7 @@ class SupabaseGuestsRepository implements GuestsRepository {
     try {
       return PaymentRecord(
         id: json['id'] as String,
+        guestId: json['guest_id'] as String,
         amount: (json['amount'] as num?)?.toDouble() ?? 0,
         paidAt: DateTime.parse(json['paid_at'] as String),
         method: (json['method'] as String?) ?? 'Unknown',
@@ -457,7 +454,7 @@ class MyGuestsController extends ChangeNotifier {
 class MyGuestsScreen extends StatefulWidget {
   const MyGuestsScreen({super.key, required this.controller});
 
-  final GuestController controller;
+  final MyGuestsController controller;
 
   @override
   State<MyGuestsScreen> createState() => _MyGuestsScreenState();
@@ -502,7 +499,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
       notes: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
     );
 
-    await widget.controller.createGuest(guest);
+    await widget.controller.addGuest(guest);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Guest added')),
     );
@@ -533,7 +530,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
       notes: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
     );
 
-    await widget.controller.updateGuest(updated);
+    await widget.controller.updateGuest(guest.id, updated);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Guest updated')),
     );
@@ -561,7 +558,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      await widget.controller.deleteGuest(guest.id);
+      await widget.controller.removeGuest(guest.id);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${guest.fullName} removed')),
       );
@@ -1276,7 +1273,7 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
       fileExtension: result.hasAttachment ? result.fileExtension : null,
       fileSize: result.hasAttachment ? result.fileSize : null,
       fileBytes: result.hasAttachment ? result.fileBytes : null,
-      filePath: result.hasAttachment ? result.filePath : _guestDocumentUnset,
+      filePath: result.hasAttachment ? result.filePath : null,
     );
 
     widget.controller.updateDocument(guest.id, document.id, updated);
@@ -1392,6 +1389,7 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
 
     final payment = PaymentRecord(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
+      guestId: guest.id,
       amount: result.amount,
       paidAt: result.paidAt,
       method: result.method.trim(),

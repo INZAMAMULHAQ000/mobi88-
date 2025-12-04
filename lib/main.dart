@@ -13,10 +13,17 @@ import 'simple_guests_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SupabaseConfig.initialize();
-
-  // Initialize the data repository
-  await DataRepository().initialize();
+  
+  try {
+    await SupabaseConfig.initialize();
+    
+    // Initialize the data repository
+    await DataRepository().initialize();
+  } catch (e) {
+    print('Failed to initialize Supabase: $e');
+    print('The app will start with limited functionality.');
+    print('Please check:\n1. Internet connection\n2. Supabase project status at https://app.supabase.com');
+  }
 
   runApp(const ApartmentMgmtApp());
 }

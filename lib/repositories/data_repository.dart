@@ -10,7 +10,7 @@ class DataRepository {
   factory DataRepository() => _instance;
   DataRepository._internal();
 
-  final SupabaseClient _client = SupabaseConfig.client;
+  SupabaseClient? get _client => SupabaseConfig.client;
 
   // Stream controllers for real-time updates
   final _apartmentsController = StreamController<List<Apartment>>.broadcast();
@@ -45,10 +45,29 @@ class DataRepository {
 
   /// Load initial data from Supabase
   Future<void> _loadInitialData() async {
+    // Check if Supabase is initialized
+    if (_client == null) {
+      print('Supabase client not available. Starting with empty data.');
+      _apartments = [];
+      _rooms = [];
+      _guests = [];
+      _apartmentsController.add(_apartments);
+      _roomsController.add(_rooms);
+      _guestsController.add(_guests);
+      return;
+    }
+
     try {
       // Load apartments
-      final apartmentsResponse =
-          await _client.from('apartments').select().order('name');
+      final apartmentsResponse = await _client!
+          .from('apartments')
+          .select()
+          .order('name')
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => throw TimeoutException(
+                'Failed to connect to Supabase. Please check your internet connection and verify your Supabase project is active.'),
+          );
 
       _apartments = (apartmentsResponse as List)
           .map((json) => Apartment.fromJson(json))
@@ -56,32 +75,65 @@ class DataRepository {
       _apartmentsController.add(_apartments);
 
       // Load rooms
-      final roomsResponse = await _client.from('rooms').select().order('name');
+      final roomsResponse = await _client!
+          .from('rooms')
+          .select()
+          .order('name')
+          .timeout(const Duration(seconds: 10));
 
       _rooms =
           (roomsResponse as List).map((json) => Room.fromJson(json)).toList();
       _roomsController.add(_rooms);
 
       // Load guests with their documents and payments
-      final guestsResponse = await _client.from('guests').select('''
+      final guestsResponse = await _client!
+          .from('guests')
+          .select('''
             *,
             guest_documents(*),
             guest_payments(*)
-          ''').order('full_name');
+          ''')
+          .order('full_name')
+          .timeout(const Duration(seconds: 10));
 
       _guests =
           (guestsResponse as List).map((json) => Guest.fromJson(json)).toList();
       _guestsController.add(_guests);
+    } on TimeoutException catch (e) {
+      print('Connection timeout: $e');
+      // Initialize with empty data
+      _apartments = [];
+      _rooms = [];
+      _guests = [];
+      _apartmentsController.add(_apartments);
+      _roomsController.add(_rooms);
+      _guestsController.add(_guests);
+      rethrow;
     } catch (e) {
       print('Error loading initial data: $e');
+      print(
+          'Please verify:\n1. Your internet connection is active\n2. Supabase project URL is correct\n3. Supabase project is not paused');
+      // Initialize with empty data
+      _apartments = [];
+      _rooms = [];
+      _guests = [];
+      _apartmentsController.add(_apartments);
+      _roomsController.add(_rooms);
+      _guestsController.add(_guests);
       rethrow;
     }
   }
 
   /// Set up real-time subscriptions for all tables
   void _setupRealtimeSubscriptions() {
+    // Check if Supabase is initialized
+    if (_client == null) {
+      print('Supabase client not available. Real-time subscriptions disabled.');
+      return;
+    }
+
     // Apartments subscription
-    _apartmentsSubscription = _client
+    _apartmentsSubscription = _client!
         .channel('apartments_changes')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -92,7 +144,7 @@ class DataRepository {
         .subscribe();
 
     // Rooms subscription
-    _roomsSubscription = _client
+    _roomsSubscription = _client!
         .channel('rooms_changes')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -103,7 +155,7 @@ class DataRepository {
         .subscribe();
 
     // Guests subscription
-    _guestsSubscription = _client
+    _guestsSubscription = _client!
         .channel('guests_changes')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -198,8 +250,10 @@ class DataRepository {
 
   /// Load a specific guest with their relations
   Future<void> _loadGuestWithRelations(String guestId) async {
+    if (_client == null) return;
+    
     try {
-      final response = await _client.from('guests').select('''
+      final response = await _client!.from('guests').select('''
             *,
             guest_documents(*),
             guest_payments(*)
@@ -223,7 +277,9 @@ class DataRepository {
 
   // CRUD Operations for Apartments
   Future<Apartment> createApartment(Apartment apartment) async {
-    final response = await _client
+    if (_client == null) throw Exception('Supabase not initialized');
+    
+    final response = await _client!
         .from('apartments')
         .insert(apartment.toJson())
         .select()
@@ -233,7 +289,9 @@ class DataRepository {
   }
 
   Future<Apartment> updateApartment(Apartment apartment) async {
-    final response = await _client
+    if (_client == null) throw Exception('Supabase not initialized');
+    
+    final response = await _client!
         .from('apartments')
         .update(apartment.toJson())
         .eq('id', apartment.id)
@@ -244,19 +302,24 @@ class DataRepository {
   }
 
   Future<void> deleteApartment(String apartmentId) async {
-    await _client.from('apartments').delete().eq('id', apartmentId);
+    if (_client == null) throw Exception('Supabase not initialized');
+    await _client!.from('apartments').delete().eq('id', apartmentId);
   }
 
   // CRUD Operations for Rooms
   Future<Room> createRoom(Room room) async {
+    if (_client == null) throw Exception('Supabase not initialized');
+    
     final response =
-        await _client.from('rooms').insert(room.toJson()).select().single();
+        await _client!.from('rooms').insert(room.toJson()).select().single();
 
     return Room.fromJson(response);
   }
 
   Future<Room> updateRoom(Room room) async {
-    final response = await _client
+    if (_client == null) throw Exception('Supabase not initialized');
+    
+    final response = await _client!
         .from('rooms')
         .update(room.toJson())
         .eq('id', room.id)
@@ -267,19 +330,24 @@ class DataRepository {
   }
 
   Future<void> deleteRoom(String roomId) async {
-    await _client.from('rooms').delete().eq('id', roomId);
+    if (_client == null) throw Exception('Supabase not initialized');
+    await _client!.from('rooms').delete().eq('id', roomId);
   }
 
   // CRUD Operations for Guests
   Future<Guest> createGuest(Guest guest) async {
+    if (_client == null) throw Exception('Supabase not initialized');
+    
     final response =
-        await _client.from('guests').insert(guest.toJson()).select().single();
+        await _client!.from('guests').insert(guest.toJson()).select().single();
 
     return Guest.fromJson(response);
   }
 
   Future<Guest> updateGuest(Guest guest) async {
-    final response = await _client
+    if (_client == null) throw Exception('Supabase not initialized');
+    
+    final response = await _client!
         .from('guests')
         .update(guest.toJson())
         .eq('id', guest.id)
@@ -290,7 +358,8 @@ class DataRepository {
   }
 
   Future<void> deleteGuest(String guestId) async {
-    await _client.from('guests').delete().eq('id', guestId);
+    if (_client == null) throw Exception('Supabase not initialized');
+    await _client!.from('guests').delete().eq('id', guestId);
   }
 
   // Helper methods for relationships
