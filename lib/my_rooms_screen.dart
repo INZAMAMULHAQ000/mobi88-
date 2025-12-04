@@ -45,7 +45,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     final room = Room(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: draft.name.trim(),
-      apartmentId: 'apt-1a', // Default to apartment 1a for now
+      apartmentId: widget.apartmentId ?? 'apt-1a', // Use context apartment or default
       floor: draft.floor.trim(),
       capacity: draft.capacity,
       nightlyRate: draft.nightlyRate,
@@ -86,9 +86,11 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     );
 
     await widget.controller.updateRoom(updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Room updated')),
-    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Room updated')),
+      );
+    }
   }
 
   Future<void> _confirmDeleteRoom(Room room) async {
@@ -124,24 +126,43 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Determine if we're in filtered mode
+    final isFiltered = widget.apartmentId != null;
+    final apartmentName = widget.apartment?.name ?? 'Apartment';
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Rooms'),
+        title: Text(isFiltered ? '$apartmentName - Rooms' : 'My Rooms'),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
+        leading: isFiltered
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.of(context).pop(),
+              )
+            : null,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openCreateRoomSheet,
-        icon: const Icon(Icons.meeting_room_outlined),
-        label: const Text('Add room'),
-      ),
+      floatingActionButton: isFiltered
+          ? FloatingActionButton.extended(
+              onPressed: _openCreateRoomSheet,
+              icon: const Icon(Icons.meeting_room_outlined),
+              label: const Text('Add room'),
+            )
+          : null,
       body: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {
-          final rooms = widget.controller.rooms;
+          // Filter rooms by apartment if apartmentId is provided
+          final rooms = isFiltered
+              ? widget.controller.getRoomsForApartment(widget.apartmentId!)
+              : widget.controller.rooms;
 
           if (rooms.isEmpty) {
-            return const _EmptyRoomsPlaceholder();
+            return _EmptyRoomsPlaceholder(
+              message: isFiltered
+                  ? 'No rooms in this apartment yet.\nTap "Add room" to create the first room.'
+                  : null,
+            );
           }
 
           return ListView.separated(
@@ -201,7 +222,7 @@ class _RoomCard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: room.status.color.withOpacity(0.15),
+                    color: room.status.color.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(30),
                   ),
                   child: Text(
@@ -278,11 +299,15 @@ class _RoomCard extends StatelessWidget {
 }
 
 class _EmptyRoomsPlaceholder extends StatelessWidget {
-  const _EmptyRoomsPlaceholder();
+  const _EmptyRoomsPlaceholder({this.message});
+
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final defaultMessage = 'Tap the "Add room" button to register your first room.';
+    
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -292,7 +317,7 @@ class _EmptyRoomsPlaceholder extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withOpacity(0.1),
+                color: theme.colorScheme.primary.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -310,7 +335,7 @@ class _EmptyRoomsPlaceholder extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Tap the “Add room” button to register your first room.',
+              message ?? defaultMessage,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(
                 color: Colors.black54,
@@ -382,9 +407,11 @@ class _RoomFormSheetState extends State<RoomFormSheet> {
     final rate = double.tryParse(_rateController.text.trim());
 
     if (capacity == null || rate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter valid capacity and rate.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please enter valid capacity and rate.')),
+        );
+      }
       return;
     }
 

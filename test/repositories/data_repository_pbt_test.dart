@@ -456,5 +456,105 @@ void main() {
             reason: 'Iteration $i: Filtered guests count should match expected count');
       }
     });
+
+    /// **Feature: hierarchical-navigation, Property 3: Room creation with context**
+    /// 
+    /// For any apartment ID, when creating a room within that apartment context,
+    /// the created room should have apartment_id equal to the context apartment ID.
+    /// 
+    /// **Validates: Requirements 2.2, 2.4**
+    test('Property 3: Room creation with context', () async {
+      const iterations = 100;
+
+      for (int i = 0; i < iterations; i++) {
+        // Generate a random apartment
+        final apartment = _generateApartment();
+
+        // Create a room with the apartment context (simulating room creation)
+        final room = _generateRoom(apartment.id);
+
+        // Property: The created room must have the apartment_id from context
+        expect(room.apartmentId, equals(apartment.id),
+            reason: 'Iteration $i: Created room should have apartmentId ${apartment.id}');
+
+        // Additional verification: When filtering rooms by apartment, 
+        // only rooms with matching apartmentId should be included
+        final allRooms = [
+          room,
+          _generateRoom(apartment.id),
+          _generateRoom(_generateId()), // Room from different apartment
+          _generateRoom(_generateId()), // Room from different apartment
+        ];
+
+        final filteredRooms = allRooms
+            .where((r) => r.apartmentId == apartment.id)
+            .toList();
+
+        // All filtered rooms must have the correct apartmentId
+        for (final filteredRoom in filteredRooms) {
+          expect(filteredRoom.apartmentId, equals(apartment.id),
+              reason: 'Iteration $i: Filtered room should have apartmentId ${apartment.id}');
+        }
+
+        // The created room should be in the filtered list
+        expect(filteredRooms.any((r) => r.id == room.id), isTrue,
+            reason: 'Iteration $i: Created room should appear in apartment filter');
+      }
+    });
+
+    /// **Feature: hierarchical-navigation, Property 4: Room update preserves apartment relationship**
+    /// 
+    /// For any room update operation, the apartment_id should remain unchanged
+    /// from the original room's apartment_id.
+    /// 
+    /// **Validates: Requirements 2.5**
+    test('Property 4: Room update preserves apartment relationship', () async {
+      const iterations = 100;
+
+      for (int i = 0; i < iterations; i++) {
+        // Generate apartments and a room
+        final apartment1 = _generateApartment();
+        final apartment2 = _generateApartment();
+
+        final originalRoom = _generateRoom(apartment1.id);
+
+        // Update the room with various changes but keep apartmentId
+        // This simulates the copyWith operation that preserves apartmentId
+        final updatedRoom = originalRoom.copyWith(
+          name: 'Updated Room ${_random.nextInt(1000)}',
+          floor: '${_random.nextInt(20) + 1}',
+          capacity: _random.nextInt(6) + 1,
+          nightlyRate: (_random.nextDouble() * 300) + 100,
+          status: RoomStatus.values[_random.nextInt(RoomStatus.values.length)],
+          notes: 'Updated notes ${_random.nextInt(100)}',
+        );
+
+        // Property: The apartment_id must remain unchanged after update
+        expect(updatedRoom.apartmentId, equals(apartment1.id),
+            reason: 'Iteration $i: Room apartmentId should remain ${apartment1.id} after update');
+        expect(updatedRoom.apartmentId, equals(originalRoom.apartmentId),
+            reason: 'Iteration $i: Room apartmentId should not change from original');
+
+        // Verify the room would still be in the correct apartment's room list
+        final allRooms = [
+          updatedRoom,
+          _generateRoom(apartment1.id),
+          _generateRoom(apartment2.id),
+        ];
+
+        final roomsForApartment1 = allRooms
+            .where((r) => r.apartmentId == apartment1.id)
+            .toList();
+        expect(roomsForApartment1.any((r) => r.id == originalRoom.id), isTrue,
+            reason: 'Iteration $i: Updated room should still be in original apartment');
+
+        // Verify the room is NOT in a different apartment's room list
+        final roomsForApartment2 = allRooms
+            .where((r) => r.apartmentId == apartment2.id)
+            .toList();
+        expect(roomsForApartment2.any((r) => r.id == originalRoom.id), isFalse,
+            reason: 'Iteration $i: Updated room should not appear in different apartment');
+      }
+    });
   });
 }

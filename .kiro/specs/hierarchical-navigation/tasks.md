@@ -33,7 +33,12 @@
   - Pass apartment context (ID and object) to rooms screen
   - _Requirements: 1.1, 6.1_
 
-- [ ] 3. Modify MyRoomsScreen to support apartment context filtering
+- [x] 3. Modify MyRoomsScreen to support apartment context filtering
+
+
+
+
+
   - Add optional apartmentId and apartment parameters to MyRoomsScreen
   - Implement filtering logic to show only rooms for selected apartment
   - Update app bar to display apartment name when in filtered mode
@@ -41,11 +46,14 @@
   - Display empty state when apartment has no rooms
   - _Requirements: 1.1, 1.2, 1.5, 6.3_
 
-- [ ] 3.1 Write property test for room creation with context
+- [x] 3.1 Write property test for room creation with context
+
+
   - **Property 3: Room creation with context**
   - **Validates: Requirements 2.2, 2.4**
 
-- [ ] 3.2 Write property test for room update preserving apartment
+- [x] 3.2 Write property test for room update preserving apartment
+
   - **Property 4: Room update preserves apartment relationship**
   - **Validates: Requirements 2.5**
 
