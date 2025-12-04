@@ -105,8 +105,8 @@ String _humanReadableFileSize(int bytes) {
 abstract class GuestsRepository {
   const GuestsRepository();
 
-  static final GuestsRepository instance =
-      SupabaseGuestsRepository(SupabaseConfig.client);
+  static GuestsRepository get instance =>
+      SupabaseGuestsRepository(SupabaseConfig.client!);
 
   Future<List<Guest>> fetchGuests();
   Future<void> createGuest(Guest guest);
@@ -853,9 +853,18 @@ class _EmptyGuestsPlaceholder extends StatelessWidget {
 }
 
 class GuestFormSheet extends StatefulWidget {
-  const GuestFormSheet({super.key, required this.initialDraft});
+  const GuestFormSheet({
+    super.key,
+    required this.initialDraft,
+    this.prefilledApartmentId,
+    this.prefilledRoomId,
+    this.lockApartmentRoom = false,
+  });
 
   final _GuestDraft initialDraft;
+  final String? prefilledApartmentId;
+  final String? prefilledRoomId;
+  final bool lockApartmentRoom;
 
   @override
   State<GuestFormSheet> createState() => _GuestFormSheetState();
@@ -981,6 +990,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
     final viewInsets = MediaQuery.of(context).viewInsets;
     final theme = Theme.of(context);
     final dateFormatter = MaterialLocalizations.of(context);
+    final isLocked = widget.lockApartmentRoom;
+    final hasContext = widget.prefilledApartmentId != null && widget.prefilledRoomId != null;
 
     return Padding(
       padding: EdgeInsets.only(bottom: viewInsets.bottom),
@@ -999,6 +1010,34 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                 style: theme.textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
+              if (hasContext && isLocked) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Creating guest in room context',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               TextFormField(
                 controller: _nameController,
@@ -1018,9 +1057,11 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
               TextFormField(
                 controller: _apartmentController,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
+                enabled: !isLocked,
+                decoration: InputDecoration(
                   labelText: 'Apartment or unit',
-                  prefixIcon: Icon(Icons.apartment_outlined),
+                  prefixIcon: const Icon(Icons.apartment_outlined),
+                  suffixIcon: isLocked ? const Icon(Icons.lock_outline, size: 18) : null,
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {

@@ -3,6 +3,7 @@ import 'models/guest.dart';
 import 'models/room.dart';
 import 'models/apartment.dart';
 import 'controllers/guest_controller.dart';
+import 'my_guests_screen.dart';
 
 class RoomGuestsScreen extends StatefulWidget {
   const RoomGuestsScreen({
@@ -75,13 +76,28 @@ class _RoomGuestsScreenState extends State<RoomGuestsScreen> {
 
   Future<void> _openGuestDetails(Guest guest) async {
     // Navigate to main guests module with guest details
-    // This will be implemented in task 8
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Navigate to ${guest.fullName} details (Coming in task 8)'),
+    if (!mounted) return;
+
+    // Create a MyGuestsController instance for the guest details sheet
+    final guestsController = MyGuestsController();
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => GuestDetailsSheet(
+          controller: guestsController,
+          guestId: guest.id,
+          onEdit: () {
+            // Close the details sheet and navigate back
+            Navigator.of(context).pop();
+            // The edit functionality will be handled by the main guests screen
+          },
         ),
       );
+    } finally {
+      // Dispose the controller after the sheet is closed
+      guestsController.dispose();
     }
   }
 

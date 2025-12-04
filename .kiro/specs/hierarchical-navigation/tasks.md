@@ -107,7 +107,12 @@
   - **Property 6: Guest updates propagate across views**
   - **Validates: Requirements 5.5**
 
-- [ ] 7. Update guest creation to support room context
+- [x] 7. Update guest creation to support room context
+
+
+
+
+
   - Modify GuestFormSheet to accept prefilledApartmentId and prefilledRoomId
   - Add lockApartmentRoom parameter to prevent changing context fields
   - Pre-fill apartment and room fields when creating from room context
@@ -115,14 +120,21 @@
   - Disable/hide guest creation button in room view when no room context
   - _Requirements: 4.1, 4.2, 4.3_
 
-- [ ] 8. Implement guest profile navigation from room context
+- [x] 8. Implement guest profile navigation from room context
+
+
+
+
+
   - Add navigation from guest tap in RoomGuestsScreen to main guests module
   - Open GuestDetailsSheet with selected guest
   - Ensure guest details can be edited from this view
   - Implement proper back navigation to return to room guests view
   - _Requirements: 5.1, 5.2, 5.3, 5.4_
 
-- [ ] 8.1 Write property test for navigation context preservation
+- [x] 8.1 Write property test for navigation context preservation
+
+
   - **Property 7: Navigation context preservation**
   - **Validates: Requirements 6.2, 6.5**
 
