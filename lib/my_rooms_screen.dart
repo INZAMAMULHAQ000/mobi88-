@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'models/room.dart';
 import 'models/apartment.dart';
 import 'controllers/room_controller.dart';
+import 'controllers/guest_controller.dart';
+import 'room_guests_screen.dart';
 
 class MyRoomsScreen extends StatefulWidget {
   const MyRoomsScreen({
@@ -9,11 +11,13 @@ class MyRoomsScreen extends StatefulWidget {
     required this.controller,
     this.apartmentId,
     this.apartment,
+    this.guestController,
   });
 
   final RoomController controller;
   final String? apartmentId;
   final Apartment? apartment;
+  final GuestController? guestController;
 
   @override
   State<MyRoomsScreen> createState() => _MyRoomsScreenState();
@@ -21,6 +25,19 @@ class MyRoomsScreen extends StatefulWidget {
 
 class _MyRoomsScreenState extends State<MyRoomsScreen> {
   Future<void> _openCreateRoomSheet() async {
+    // Require apartment context for room creation
+    final apartmentId = widget.apartmentId;
+    if (apartmentId == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please select an apartment first to create a room'),
+          ),
+        );
+      }
+      return;
+    }
+
     final draft = await showModalBottomSheet<_RoomDraft>(
       context: context,
       isScrollControlled: true,
@@ -34,6 +51,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
           status: RoomStatus.ready,
           notes: '',
         ),
+        apartmentId: apartmentId,
       ),
     );
 
@@ -45,7 +63,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     final room = Room(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: draft.name.trim(),
-      apartmentId: widget.apartmentId ?? 'apt-1a', // Use context apartment or default
+      apartmentId: apartmentId, // Use provided apartment context
       floor: draft.floor.trim(),
       capacity: draft.capacity,
       nightlyRate: draft.nightlyRate,
@@ -124,6 +142,31 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     }
   }
 
+  void _navigateToRoomGuests(Room room) {
+    // Require guest controller and apartment context
+    if (widget.guestController == null || widget.apartment == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Guest controller not available'),
+          ),
+        );
+      }
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => RoomGuestsScreen(
+          controller: widget.guestController!,
+          roomId: room.id,
+          room: room,
+          apartment: widget.apartment!,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Determine if we're in filtered mode
@@ -173,6 +216,7 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
                 room: room,
                 onEdit: () => _openEditRoomSheet(room),
                 onDelete: () => _confirmDeleteRoom(room),
+                onTap: isFiltered ? () => _navigateToRoomGuests(room) : null,
               );
             },
             separatorBuilder: (context, index) => const SizedBox(height: 16),
@@ -189,11 +233,13 @@ class _RoomCard extends StatelessWidget {
     required this.room,
     required this.onEdit,
     required this.onDelete,
+    this.onTap,
   });
 
   final Room room;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -203,11 +249,14 @@ class _RoomCard extends StatelessWidget {
       color: Colors.white,
       surfaceTintColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Row(
               children: [
                 Expanded(
@@ -294,6 +343,7 @@ class _RoomCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -353,10 +403,12 @@ class RoomFormSheet extends StatefulWidget {
     super.key,
     required this.statusOptions,
     required this.initialDraft,
+    this.apartmentId,
   });
 
   final List<RoomStatus> statusOptions;
   final _RoomDraft initialDraft;
+  final String? apartmentId;
 
   @override
   State<RoomFormSheet> createState() => _RoomFormSheetState();
@@ -447,6 +499,34 @@ class _RoomFormSheetState extends State<RoomFormSheet> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (widget.apartmentId != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.apartment,
+                        size: 16,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Creating room in apartment context',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               TextFormField(
                 controller: _nameController,

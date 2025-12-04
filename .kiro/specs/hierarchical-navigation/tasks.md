@@ -1,4 +1,4 @@
-# Implementation Plan
+ # Implementation Plan
 
 - [x] 1. Update data models to ensure foreign key relationships
 
@@ -57,7 +57,12 @@
   - **Property 4: Room update preserves apartment relationship**
   - **Validates: Requirements 2.5**
 
-- [ ] 4. Update room creation to require apartment context
+- [x] 4. Update room creation to require apartment context
+
+
+
+
+
   - Modify _openCreateRoomSheet to accept apartmentId parameter
   - Pass apartmentId to RoomFormSheet
   - Auto-fill apartment_id in room creation
@@ -65,13 +70,23 @@
   - Update room creation to use provided apartmentId instead of hardcoded value
   - _Requirements: 2.1, 2.2, 2.3_
 
-- [ ] 5. Enhance RoomCard with navigation to guests
+- [x] 5. Enhance RoomCard with navigation to guests
+
+
+
+
+
   - Add onTap callback to _RoomCard widget
   - Implement navigation to filtered guests screen when room is tapped
   - Pass room and apartment context to guests screen
   - _Requirements: 3.1, 6.4_
 
-- [ ] 6. Create RoomGuestsScreen for filtered guest view
+- [x] 6. Create RoomGuestsScreen for filtered guest view
+
+
+
+
+
   - Create new RoomGuestsScreen widget that accepts roomId, room, and apartment
   - Display room and apartment context in app bar
   - Filter and display guests for the selected room
@@ -80,11 +95,15 @@
   - Implement guest creation with pre-filled room_id and apartment_id
   - _Requirements: 3.1, 3.2, 3.5, 4.2, 6.4_
 
-- [ ] 6.1 Write property test for guest creation with context
+- [x] 6.1 Write property test for guest creation with context
+
+
   - **Property 5: Guest creation with context**
   - **Validates: Requirements 4.2, 4.4**
 
-- [ ] 6.2 Write property test for guest updates propagating
+- [x] 6.2 Write property test for guest updates propagating
+
+
   - **Property 6: Guest updates propagate across views**
   - **Validates: Requirements 5.5**
 

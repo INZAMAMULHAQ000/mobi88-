@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'models/apartment.dart';
 import 'controllers/apartment_controller.dart';
 import 'controllers/room_controller.dart';
+import 'controllers/guest_controller.dart';
 import 'my_rooms_screen.dart';
 
 class MyApartmentsScreen extends StatefulWidget {
@@ -126,6 +127,7 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
           controller: RoomController(),
           apartmentId: apartment.id,
           apartment: apartment,
+          guestController: GuestController(),
         ),
       ),
     );
