@@ -27,10 +27,54 @@ class DataRepository {
   RealtimeChannel? _roomsSubscription;
   RealtimeChannel? _guestsSubscription;
 
-  // Getters for streams
-  Stream<List<Apartment>> get apartmentsStream => _apartmentsController.stream;
-  Stream<List<Room>> get roomsStream => _roomsController.stream;
-  Stream<List<Guest>> get guestsStream => _guestsController.stream;
+  // Getters for streams that immediately emit cached data
+  Stream<List<Apartment>> get apartmentsStream {
+    return Stream.multi((controller) {
+      // Immediately emit cached data
+      controller.add(_apartments);
+      
+      // Then listen to broadcast stream for updates
+      final subscription = _apartmentsController.stream.listen(
+        (data) => controller.add(data),
+        onError: (error) => controller.addError(error),
+        onDone: () => controller.close(),
+      );
+      
+      controller.onCancel = () => subscription.cancel();
+    });
+  }
+
+  Stream<List<Room>> get roomsStream {
+    return Stream.multi((controller) {
+      // Immediately emit cached data
+      controller.add(_rooms);
+      
+      // Then listen to broadcast stream for updates
+      final subscription = _roomsController.stream.listen(
+        (data) => controller.add(data),
+        onError: (error) => controller.addError(error),
+        onDone: () => controller.close(),
+      );
+      
+      controller.onCancel = () => subscription.cancel();
+    });
+  }
+
+  Stream<List<Guest>> get guestsStream {
+    return Stream.multi((controller) {
+      // Immediately emit cached data
+      controller.add(_guests);
+      
+      // Then listen to broadcast stream for updates
+      final subscription = _guestsController.stream.listen(
+        (data) => controller.add(data),
+        onError: (error) => controller.addError(error),
+        onDone: () => controller.close(),
+      );
+      
+      controller.onCancel = () => subscription.cancel();
+    });
+  }
 
   // Getters for cached data
   List<Apartment> get apartments => List.unmodifiable(_apartments);
