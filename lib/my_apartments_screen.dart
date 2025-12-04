@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'models/apartment.dart';
 import 'controllers/apartment_controller.dart';
+import 'controllers/room_controller.dart';
+import 'my_rooms_screen.dart';
 
 class MyApartmentsScreen extends StatefulWidget {
   const MyApartmentsScreen({super.key, required this.controller});
@@ -117,6 +119,18 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
     }
   }
 
+  void _navigateToRooms(Apartment apartment) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MyRoomsScreen(
+          controller: RoomController(),
+          apartmentId: apartment.id,
+          apartment: apartment,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -147,6 +161,7 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
                 apartment: apartment,
                 onEdit: () => _openEditApartmentSheet(apartment),
                 onDelete: () => _confirmDeleteApartment(apartment),
+                onTap: () => _navigateToRooms(apartment),
               );
             },
             separatorBuilder: (context, index) => const SizedBox(height: 16),
@@ -163,11 +178,13 @@ class _ApartmentCard extends StatelessWidget {
     required this.apartment,
     required this.onEdit,
     required this.onDelete,
+    required this.onTap,
   });
 
   final Apartment apartment;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -177,11 +194,14 @@ class _ApartmentCard extends StatelessWidget {
       color: Colors.white,
       surfaceTintColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Row(
               children: [
                 Expanded(
@@ -266,6 +286,7 @@ class _ApartmentCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

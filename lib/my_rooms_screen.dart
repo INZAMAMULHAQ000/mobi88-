@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
 import 'models/room.dart';
+import 'models/apartment.dart';
 import 'controllers/room_controller.dart';
 
 class MyRoomsScreen extends StatefulWidget {
-  const MyRoomsScreen({super.key, required this.controller});
+  const MyRoomsScreen({
+    super.key,
+    required this.controller,
+    this.apartmentId,
+    this.apartment,
+  });
 
   final RoomController controller;
+  final String? apartmentId;
+  final Apartment? apartment;
 
   @override
   State<MyRoomsScreen> createState() => _MyRoomsScreenState();

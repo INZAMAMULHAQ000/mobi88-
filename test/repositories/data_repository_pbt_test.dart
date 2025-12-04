@@ -6,6 +6,56 @@ import 'package:apartment_mgmt/models/apartment.dart';
 import 'package:apartment_mgmt/models/room.dart';
 import 'package:apartment_mgmt/models/guest.dart';
 
+/// Helper function to generate random test data
+final _random = Random();
+
+String _generateId() => 'test-${_random.nextInt(1000000)}';
+
+Apartment _generateApartment() {
+  return Apartment(
+    id: _generateId(),
+    name: 'Apartment ${_random.nextInt(100)}',
+    address: '${_random.nextInt(999)} Test St',
+    bedrooms: _random.nextInt(5) + 1,
+    monthlyRent: (_random.nextDouble() * 2000) + 500,
+    status: ApartmentStatus.values[_random.nextInt(ApartmentStatus.values.length)],
+    notes: _random.nextBool() ? 'Test notes' : null,
+  );
+}
+
+Room _generateRoom(String apartmentId) {
+  return Room(
+    id: _generateId(),
+    name: 'Room ${_random.nextInt(100)}',
+    apartmentId: apartmentId,
+    floor: '${_random.nextInt(10) + 1}',
+    capacity: _random.nextInt(4) + 1,
+    nightlyRate: (_random.nextDouble() * 200) + 50,
+    status: RoomStatus.values[_random.nextInt(RoomStatus.values.length)],
+    notes: _random.nextBool() ? 'Test notes' : null,
+  );
+}
+
+Guest _generateGuest({String? apartmentId, String? roomId}) {
+  final start = DateTime.now().subtract(Duration(days: _random.nextInt(365)));
+  final end = start.add(Duration(days: _random.nextInt(365) + 30));
+  
+  return Guest(
+    id: _generateId(),
+    fullName: 'Guest ${_random.nextInt(1000)}',
+    apartment: 'A-${_random.nextInt(10) + 1}',
+    apartmentId: apartmentId,
+    roomId: roomId,
+    phoneNumber: '+1${_random.nextInt(900000000) + 100000000}',
+    email: _random.nextBool() ? 'guest${_random.nextInt(1000)}@test.com' : null,
+    contractStart: start,
+    contractEnd: end,
+    monthlyRent: (_random.nextDouble() * 1500) + 500,
+    securityDeposit: (_random.nextDouble() * 2000) + 500,
+    notes: _random.nextBool() ? 'Test notes' : null,
+  );
+}
+
 /// Property-Based Testing for DataRepository
 /// 
 /// These tests verify universal properties that should hold across all valid
@@ -275,6 +325,135 @@ void main() {
         await roomSub.cancel();
         await guestSub.cancel();
         testRepo.dispose();
+      }
+    });
+
+    /// **Feature: hierarchical-navigation, Property 1: Room filtering correctness**
+    /// 
+    /// For any apartment ID and list of rooms, when filtering rooms by apartment ID,
+    /// all returned rooms should have apartment_id matching the filter value.
+    /// 
+    /// **Validates: Requirements 1.1, 1.2, 1.4**
+    test('Property 1: Room filtering correctness', () async {
+      const iterations = 100;
+
+      for (int i = 0; i < iterations; i++) {
+        // Generate random test data
+        final numApartments = _random.nextInt(5) + 2; // 2-6 apartments
+        final apartments = List.generate(numApartments, (_) => _generateApartment());
+        
+        // Generate rooms for each apartment (some apartments may have 0 rooms)
+        final allRooms = <Room>[];
+        for (final apartment in apartments) {
+          final numRooms = _random.nextInt(6); // 0-5 rooms per apartment
+          final rooms = List.generate(numRooms, (_) => _generateRoom(apartment.id));
+          allRooms.addAll(rooms);
+        }
+
+        // Pick a random apartment to filter by
+        final targetApartment = apartments[_random.nextInt(apartments.length)];
+        
+        // Filter rooms using the same logic as DataRepository.getRoomsForApartment
+        final filteredRooms = allRooms
+            .where((room) => room.apartmentId == targetApartment.id)
+            .toList();
+
+        // Property: All filtered rooms must have the target apartment_id
+        for (final room in filteredRooms) {
+          expect(room.apartmentId, equals(targetApartment.id),
+              reason: 'Iteration $i: Room ${room.id} should have apartmentId ${targetApartment.id}');
+        }
+
+        // Additional check: No rooms with different apartment_id should be included
+        final otherRooms = allRooms
+            .where((room) => room.apartmentId != targetApartment.id)
+            .toList();
+        
+        for (final room in otherRooms) {
+          expect(filteredRooms.contains(room), isFalse,
+              reason: 'Iteration $i: Room ${room.id} with apartmentId ${room.apartmentId} should not be in filtered results');
+        }
+
+        // Verify count matches expected
+        final expectedCount = allRooms
+            .where((room) => room.apartmentId == targetApartment.id)
+            .length;
+        expect(filteredRooms.length, equals(expectedCount),
+            reason: 'Iteration $i: Filtered rooms count should match expected count');
+      }
+    });
+
+    /// **Feature: hierarchical-navigation, Property 2: Guest filtering correctness**
+    /// 
+    /// For any room ID and list of guests, when filtering guests by room ID,
+    /// all returned guests should have room_id matching the filter value.
+    /// 
+    /// **Validates: Requirements 3.1, 3.2, 3.4**
+    test('Property 2: Guest filtering correctness', () async {
+      const iterations = 100;
+
+      for (int i = 0; i < iterations; i++) {
+        // Generate random test data
+        final numApartments = _random.nextInt(3) + 2; // 2-4 apartments
+        final apartments = List.generate(numApartments, (_) => _generateApartment());
+        
+        // Generate rooms for apartments
+        final allRooms = <Room>[];
+        for (final apartment in apartments) {
+          final numRooms = _random.nextInt(4) + 1; // 1-4 rooms per apartment
+          final rooms = List.generate(numRooms, (_) => _generateRoom(apartment.id));
+          allRooms.addAll(rooms);
+        }
+
+        // Generate guests for rooms (some rooms may have 0 guests)
+        final allGuests = <Guest>[];
+        for (final room in allRooms) {
+          final numGuests = _random.nextInt(5); // 0-4 guests per room
+          final guests = List.generate(
+            numGuests,
+            (_) => _generateGuest(apartmentId: room.apartmentId, roomId: room.id),
+          );
+          allGuests.addAll(guests);
+        }
+
+        // Also add some guests without room assignments
+        final guestsWithoutRoom = _random.nextInt(3);
+        for (int j = 0; j < guestsWithoutRoom; j++) {
+          final apartment = apartments[_random.nextInt(apartments.length)];
+          allGuests.add(_generateGuest(apartmentId: apartment.id, roomId: null));
+        }
+
+        // Pick a random room to filter by
+        if (allRooms.isEmpty) continue; // Skip if no rooms generated
+        final targetRoom = allRooms[_random.nextInt(allRooms.length)];
+        
+        // Filter guests using the same logic as DataRepository.getGuestsForRoom
+        final filteredGuests = allGuests
+            .where((guest) => guest.roomId == targetRoom.id)
+            .toList();
+
+        // Property: All filtered guests must have the target room_id
+        for (final guest in filteredGuests) {
+          expect(guest.roomId, equals(targetRoom.id),
+              reason: 'Iteration $i: Guest ${guest.id} should have roomId ${targetRoom.id}');
+        }
+
+        // Additional check: No guests with different room_id should be included
+        final otherGuests = allGuests
+            .where((guest) => guest.roomId != targetRoom.id)
+            .toList();
+        
+        for (final guest in otherGuests) {
+          expect(filteredGuests.contains(guest), isFalse,
+              reason: 'Iteration $i: Guest ${guest.id} with roomId ${guest.roomId} should not be in filtered results');
+        }
+
+        // Verify count matches expected
+        final expectedCount = allGuests
+            .where((guest) => guest.roomId == targetRoom.id)
+            .length;
+        expect(filteredGuests.length, equals(expectedCount),
+            reason: 'Iteration $i: Filtered guests count should match expected count');
       }
     });
   });

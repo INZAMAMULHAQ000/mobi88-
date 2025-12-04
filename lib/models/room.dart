@@ -148,4 +148,10 @@ class Room {
   String toString() {
     return 'Room(id: $id, name: $name, apartmentId: $apartmentId, status: $status)';
   }
+
+  /// Validates that the apartment_id references an existing apartment
+  /// Returns true if valid, false otherwise
+  bool validateApartmentExists(List<String> existingApartmentIds) {
+    return existingApartmentIds.contains(apartmentId);
+  }
 }

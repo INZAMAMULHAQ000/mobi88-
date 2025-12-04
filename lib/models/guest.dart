@@ -163,6 +163,30 @@ class Guest {
   String toString() {
     return 'Guest(id: $id, fullName: $fullName, apartmentId: $apartmentId, roomId: $roomId)';
   }
+
+  /// Validates that the apartment_id references an existing apartment
+  /// Returns true if valid or if apartmentId is null, false otherwise
+  bool validateApartmentExists(List<String> existingApartmentIds) {
+    if (apartmentId == null) return true; // Optional field
+    return existingApartmentIds.contains(apartmentId);
+  }
+
+  /// Validates that the room_id references an existing room
+  /// Returns true if valid or if roomId is null, false otherwise
+  bool validateRoomExists(List<String> existingRoomIds) {
+    if (roomId == null) return true; // Optional field
+    return existingRoomIds.contains(roomId);
+  }
+
+  /// Validates that both apartment_id and room_id reference existing entities
+  /// Returns true if both are valid (or null), false otherwise
+  bool validateParentEntitiesExist({
+    required List<String> existingApartmentIds,
+    required List<String> existingRoomIds,
+  }) {
+    return validateApartmentExists(existingApartmentIds) &&
+        validateRoomExists(existingRoomIds);
+  }
 }
 
 class GuestDocument {
