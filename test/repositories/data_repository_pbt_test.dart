@@ -556,5 +556,192 @@ void main() {
             reason: 'Iteration $i: Updated room should not appear in different apartment');
       }
     });
+
+    /// **Feature: hierarchical-navigation, Property 8: Referential integrity on room creation**
+    /// 
+    /// For any room creation, the apartment_id should reference an existing apartment
+    /// in the system.
+    /// 
+    /// **Validates: Requirements 7.1**
+    test('Property 8: Referential integrity on room creation', () async {
+      const iterations = 100;
+
+      for (int i = 0; i < iterations; i++) {
+        // Generate a set of existing apartments
+        final numApartments = _random.nextInt(5) + 2; // 2-6 apartments
+        final existingApartments = List.generate(numApartments, (_) => _generateApartment());
+        final existingApartmentIds = existingApartments.map((a) => a.id).toList();
+
+        // Test 1: Room with valid apartment_id should pass validation
+        final validApartment = existingApartments[_random.nextInt(existingApartments.length)];
+        final validRoom = _generateRoom(validApartment.id);
+
+        expect(validRoom.validateApartmentExists(existingApartmentIds), isTrue,
+            reason: 'Iteration $i: Room with valid apartmentId should pass validation');
+
+        // Test 2: Room with non-existent apartment_id should fail validation
+        final invalidApartmentId = _generateId(); // Generate a random ID not in the list
+        final invalidRoom = _generateRoom(invalidApartmentId);
+
+        expect(invalidRoom.validateApartmentExists(existingApartmentIds), isFalse,
+            reason: 'Iteration $i: Room with non-existent apartmentId should fail validation');
+
+        // Test 3: Multiple rooms with valid apartment_ids should all pass
+        final multipleRooms = List.generate(
+          _random.nextInt(5) + 1,
+          (_) {
+            final apt = existingApartments[_random.nextInt(existingApartments.length)];
+            return _generateRoom(apt.id);
+          },
+        );
+
+        for (final room in multipleRooms) {
+          expect(room.validateApartmentExists(existingApartmentIds), isTrue,
+              reason: 'Iteration $i: All rooms with valid apartmentIds should pass validation');
+        }
+
+        // Test 4: Verify that only rooms with existing apartment_ids are valid
+        final mixedRooms = [
+          _generateRoom(existingApartments[0].id), // Valid
+          _generateRoom(_generateId()), // Invalid
+          _generateRoom(existingApartments[existingApartments.length - 1].id), // Valid
+          _generateRoom(_generateId()), // Invalid
+        ];
+
+        final validRooms = mixedRooms
+            .where((room) => room.validateApartmentExists(existingApartmentIds))
+            .toList();
+
+        // Should have exactly 2 valid rooms
+        expect(validRooms.length, equals(2),
+            reason: 'Iteration $i: Only rooms with existing apartmentIds should be valid');
+
+        // Verify the valid rooms have apartment_ids in the existing list
+        for (final room in validRooms) {
+          expect(existingApartmentIds.contains(room.apartmentId), isTrue,
+              reason: 'Iteration $i: Valid room should have apartmentId in existing list');
+        }
+      }
+    });
+
+    /// **Feature: hierarchical-navigation, Property 9: Referential integrity on guest creation**
+    /// 
+    /// For any guest creation with room_id, both the room_id and apartment_id should
+    /// reference existing entities in the system.
+    /// 
+    /// **Validates: Requirements 7.2**
+    test('Property 9: Referential integrity on guest creation', () async {
+      const iterations = 100;
+
+      for (int i = 0; i < iterations; i++) {
+        // Generate existing apartments and rooms
+        final numApartments = _random.nextInt(3) + 2; // 2-4 apartments
+        final existingApartments = List.generate(numApartments, (_) => _generateApartment());
+        final existingApartmentIds = existingApartments.map((a) => a.id).toList();
+
+        final existingRooms = <Room>[];
+        for (final apartment in existingApartments) {
+          final numRooms = _random.nextInt(3) + 1; // 1-3 rooms per apartment
+          final rooms = List.generate(numRooms, (_) => _generateRoom(apartment.id));
+          existingRooms.addAll(rooms);
+        }
+        final existingRoomIds = existingRooms.map((r) => r.id).toList();
+
+        // Test 1: Guest with valid apartment_id and room_id should pass validation
+        final validRoom = existingRooms[_random.nextInt(existingRooms.length)];
+        final validGuest = _generateGuest(
+          apartmentId: validRoom.apartmentId,
+          roomId: validRoom.id,
+        );
+
+        expect(
+          validGuest.validateParentEntitiesExist(
+            existingApartmentIds: existingApartmentIds,
+            existingRoomIds: existingRoomIds,
+          ),
+          isTrue,
+          reason: 'Iteration $i: Guest with valid apartmentId and roomId should pass validation',
+        );
+
+        // Test 2: Guest with null apartment_id and room_id should pass (optional fields)
+        final guestWithNulls = _generateGuest(apartmentId: null, roomId: null);
+
+        expect(
+          guestWithNulls.validateParentEntitiesExist(
+            existingApartmentIds: existingApartmentIds,
+            existingRoomIds: existingRoomIds,
+          ),
+          isTrue,
+          reason: 'Iteration $i: Guest with null apartmentId and roomId should pass validation',
+        );
+
+        // Test 3: Guest with invalid apartment_id should fail validation
+        final invalidApartmentId = _generateId();
+        final guestWithInvalidApartment = _generateGuest(
+          apartmentId: invalidApartmentId,
+          roomId: validRoom.id,
+        );
+
+        expect(
+          guestWithInvalidApartment.validateParentEntitiesExist(
+            existingApartmentIds: existingApartmentIds,
+            existingRoomIds: existingRoomIds,
+          ),
+          isFalse,
+          reason: 'Iteration $i: Guest with invalid apartmentId should fail validation',
+        );
+
+        // Test 4: Guest with invalid room_id should fail validation
+        final invalidRoomId = _generateId();
+        final guestWithInvalidRoom = _generateGuest(
+          apartmentId: validRoom.apartmentId,
+          roomId: invalidRoomId,
+        );
+
+        expect(
+          guestWithInvalidRoom.validateParentEntitiesExist(
+            existingApartmentIds: existingApartmentIds,
+            existingRoomIds: existingRoomIds,
+          ),
+          isFalse,
+          reason: 'Iteration $i: Guest with invalid roomId should fail validation',
+        );
+
+        // Test 5: Guest with both invalid apartment_id and room_id should fail
+        final guestWithBothInvalid = _generateGuest(
+          apartmentId: _generateId(),
+          roomId: _generateId(),
+        );
+
+        expect(
+          guestWithBothInvalid.validateParentEntitiesExist(
+            existingApartmentIds: existingApartmentIds,
+            existingRoomIds: existingRoomIds,
+          ),
+          isFalse,
+          reason: 'Iteration $i: Guest with both invalid apartmentId and roomId should fail validation',
+        );
+
+        // Test 6: Multiple guests with valid references should all pass
+        final multipleGuests = List.generate(
+          _random.nextInt(5) + 1,
+          (_) {
+            final room = existingRooms[_random.nextInt(existingRooms.length)];
+            return _generateGuest(apartmentId: room.apartmentId, roomId: room.id);
+          },
+        );
+
+        for (final guest in multipleGuests) {
+          expect(
+            guest.validateParentEntitiesExist(
+              existingApartmentIds: existingApartmentIds,
+              existingRoomIds: existingRoomIds,
+            ),
+            isTrue,
+            reason: 'Iteration $i: All guests with valid references should pass validation',
+          );
+        }
+      }
+    });
   });
 }

@@ -9,6 +9,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_config.dart';
 import 'models/guest.dart';
+import 'models/apartment.dart';
+import 'models/room.dart';
+import 'repositories/data_repository.dart';
+import 'controllers/document_controller.dart' as doc_mgr;
+import 'widgets/entity_document_section.dart';
 const List<String> _allowedDocumentExtensions = [
   'pdf',
   'doc',
@@ -452,15 +457,55 @@ class MyGuestsController extends ChangeNotifier {
 }
 
 class MyGuestsScreen extends StatefulWidget {
-  const MyGuestsScreen({super.key, required this.controller});
+  const MyGuestsScreen({
+    super.key,
+    required this.controller,
+    this.filterApartmentId,
+    this.filterRoomId,
+  });
 
   final MyGuestsController controller;
+  final String? filterApartmentId;
+  final String? filterRoomId;
 
   @override
   State<MyGuestsScreen> createState() => _MyGuestsScreenState();
 }
 
 class _MyGuestsScreenState extends State<MyGuestsScreen> {
+  String? _selectedApartmentFilter;
+  String? _selectedRoomFilter;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedApartmentFilter = widget.filterApartmentId;
+    _selectedRoomFilter = widget.filterRoomId;
+  }
+
+  List<Guest> _getFilteredGuests(List<Guest> allGuests) {
+    var filtered = allGuests;
+
+    // Apply apartment filter
+    if (_selectedApartmentFilter != null && _selectedApartmentFilter!.isNotEmpty) {
+      filtered = filtered.where((guest) => guest.apartmentId == _selectedApartmentFilter).toList();
+    }
+
+    // Apply room filter
+    if (_selectedRoomFilter != null && _selectedRoomFilter!.isNotEmpty) {
+      filtered = filtered.where((guest) => guest.roomId == _selectedRoomFilter).toList();
+    }
+
+    return filtered;
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _selectedApartmentFilter = null;
+      _selectedRoomFilter = null;
+    });
+  }
+
   Future<void> _openCreateGuestSheet() async {
     final draft = await showModalBottomSheet<_GuestDraft>(
       context: context,
@@ -579,11 +624,22 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final dataRepo = DataRepository();
+    final hasActiveFilters = _selectedApartmentFilter != null || _selectedRoomFilter != null;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Guests'),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
+        actions: [
+          if (hasActiveFilters)
+            TextButton.icon(
+              onPressed: _clearFilters,
+              icon: const Icon(Icons.clear),
+              label: const Text('Clear filters'),
+            ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateGuestSheet,
@@ -593,25 +649,133 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
       body: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {
-          final guests = widget.controller.guests;
+          final allGuests = widget.controller.guests;
+          final filteredGuests = _getFilteredGuests(allGuests);
+          final apartments = dataRepo.apartments;
+          final rooms = dataRepo.rooms;
 
-          if (guests.isEmpty) {
-            return const _EmptyGuestsPlaceholder();
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-            itemCount: guests.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 16),
-            itemBuilder: (context, index) {
-              final guest = guests[index];
-              return _GuestCard(
-                guest: guest,
-                onTap: () => _openGuestDetails(guest),
-                onEdit: () => _openEditGuestSheet(guest),
-                onDelete: () => _confirmDeleteGuest(guest),
-              );
-            },
+          return Column(
+            children: [
+              // Filter UI
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  border: Border(
+                    bottom: BorderSide(color: Colors.grey.shade200),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Filter guests',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87,
+                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: _selectedApartmentFilter,
+                            decoration: const InputDecoration(
+                              labelText: 'Apartment',
+                              prefixIcon: Icon(Icons.apartment_outlined),
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: null,
+                                child: Text('All apartments'),
+                              ),
+                              ...apartments.map((apt) => DropdownMenuItem<String>(
+                                    value: apt.id,
+                                    child: Text(apt.name),
+                                  )),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                _selectedApartmentFilter = value;
+                                // Clear room filter if apartment changes
+                                if (value == null) {
+                                  _selectedRoomFilter = null;
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: _selectedRoomFilter,
+                            decoration: const InputDecoration(
+                              labelText: 'Room',
+                              prefixIcon: Icon(Icons.meeting_room_outlined),
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
+                            items: [
+                              const DropdownMenuItem<String>(
+                                value: null,
+                                child: Text('All rooms'),
+                              ),
+                              ...rooms
+                                  .where((room) =>
+                                      _selectedApartmentFilter == null ||
+                                      room.apartmentId == _selectedApartmentFilter)
+                                  .map((room) => DropdownMenuItem<String>(
+                                        value: room.id,
+                                        child: Text(room.name),
+                                      )),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                _selectedRoomFilter = value;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (hasActiveFilters) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Showing ${filteredGuests.length} of ${allGuests.length} guests',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Colors.black54,
+                            ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // Guest list
+              Expanded(
+                child: filteredGuests.isEmpty
+                    ? _EmptyGuestsPlaceholder(
+                        hasFilters: hasActiveFilters,
+                        onClearFilters: _clearFilters,
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+                        itemCount: filteredGuests.length,
+                        separatorBuilder: (context, index) => const SizedBox(height: 16),
+                        itemBuilder: (context, index) {
+                          final guest = filteredGuests[index];
+                          return _GuestCard(
+                            guest: guest,
+                            onTap: () => _openGuestDetails(guest),
+                            onEdit: () => _openEditGuestSheet(guest),
+                            onDelete: () => _confirmDeleteGuest(guest),
+                          );
+                        },
+                      ),
+              ),
+            ],
           );
         },
       ),
@@ -813,7 +977,13 @@ class _SummaryStat extends StatelessWidget {
 }
 
 class _EmptyGuestsPlaceholder extends StatelessWidget {
-  const _EmptyGuestsPlaceholder();
+  const _EmptyGuestsPlaceholder({
+    this.hasFilters = false,
+    this.onClearFilters,
+  });
+
+  final bool hasFilters;
+  final VoidCallback? onClearFilters;
 
   @override
   Widget build(BuildContext context) {
@@ -830,12 +1000,15 @@ class _EmptyGuestsPlaceholder extends StatelessWidget {
                 color: theme.colorScheme.primary.withOpacity(0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.people_alt_outlined,
-                  size: 48, color: theme.colorScheme.primary),
+              child: Icon(
+                hasFilters ? Icons.filter_list_off : Icons.people_alt_outlined,
+                size: 48,
+                color: theme.colorScheme.primary,
+              ),
             ),
             const SizedBox(height: 24),
             Text(
-              'No guests yet',
+              hasFilters ? 'No guests match filters' : 'No guests yet',
               style: theme.textTheme.headlineSmall
                   ?.copyWith(fontWeight: FontWeight.w700),
             ),
@@ -845,6 +1018,14 @@ class _EmptyGuestsPlaceholder extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(color: Colors.black54),
             ),
+            if (hasFilters && onClearFilters != null) ...[
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: onClearFilters,
+                icon: const Icon(Icons.clear),
+                label: const Text('Clear filters'),
+              ),
+            ],
           ],
         ),
       ),
@@ -1256,6 +1437,20 @@ class GuestDetailsSheet extends StatefulWidget {
 }
 
 class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
+  late final doc_mgr.DocumentController _documentController;
+
+  @override
+  void initState() {
+    super.initState();
+    _documentController = doc_mgr.DocumentController();
+  }
+
+  @override
+  void dispose() {
+    _documentController.dispose();
+    super.dispose();
+  }
+
   String _formatCurrency(double value) {
     final hasCents = (value - value.truncateToDouble()).abs() > 0.001;
     return '₦${hasCents ? value.toStringAsFixed(2) : value.toStringAsFixed(0)}';
@@ -1761,6 +1956,42 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                 );
                               },
                             ),
+                          const SizedBox(height: 24),
+                          _SectionHeader(
+                            title: 'Managed Documents',
+                            action: TextButton.icon(
+                              onPressed: () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  builder: (context) => Container(
+                                    height: MediaQuery.of(context).size.height * 0.9,
+                                    decoration: const BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                                    ),
+                                    child: EntityDocumentSection(
+                                      controller: _documentController,
+                                      guestId: guest.id,
+                                      entityName: guest.fullName,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.folder_outlined),
+                              label: const Text('View documents'),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Text(
+                              'View and manage documents using the document manager system.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(color: Colors.black54),
+                            ),
+                          ),
                           const SizedBox(height: 24),
                           _SectionHeader(
                             title: 'Payment history',

@@ -48,6 +48,10 @@ class _FixSchemaIssueScreenState extends State<FixSchemaIssueScreen> {
       _addOutput('Testing direct room creation...');
 
       final client = SupabaseConfig.client;
+      if (client == null) {
+        _addOutput('❌ Supabase client is not initialized');
+        return;
+      }
 
       // Get first apartment
       final apartmentResponse =

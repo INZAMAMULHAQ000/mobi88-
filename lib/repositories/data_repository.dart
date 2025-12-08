@@ -4,11 +4,15 @@ import '../supabase_config.dart';
 import '../models/apartment.dart';
 import '../models/room.dart';
 import '../models/guest.dart';
+import 'document_repository.dart';
 
 class DataRepository {
   static final DataRepository _instance = DataRepository._internal();
   factory DataRepository() => _instance;
   DataRepository._internal();
+
+  // Document repository for cascade deletion
+  final DocumentRepository _documentRepository = DocumentRepository();
 
   SupabaseClient? get _client => SupabaseConfig.client;
 
@@ -347,11 +351,33 @@ class DataRepository {
 
   Future<void> deleteApartment(String apartmentId) async {
     if (_client == null) throw Exception('Supabase not initialized');
+    
+    // Check for dependent rooms before deletion
+    final dependentRooms = getRoomsForApartment(apartmentId);
+    if (dependentRooms.isNotEmpty) {
+      throw Exception(
+        'Cannot delete apartment: ${dependentRooms.length} room(s) are associated with this apartment. '
+        'Please delete or reassign the rooms first.',
+      );
+    }
+    
+    // Delete associated documents before deleting the apartment
+    await _documentRepository.deleteDocumentsForEntity(apartmentId: apartmentId);
+    
     await _client!.from('apartments').delete().eq('id', apartmentId);
   }
 
   // CRUD Operations for Rooms
   Future<Room> createRoom(Room room) async {
+    // Validate that the apartment exists (before checking Supabase)
+    final existingApartmentIds = _apartments.map((a) => a.id).toList();
+    if (!room.validateApartmentExists(existingApartmentIds)) {
+      throw Exception(
+        'Cannot create room: Apartment with ID ${room.apartmentId} does not exist. '
+        'Please select a valid apartment.',
+      );
+    }
+    
     if (_client == null) throw Exception('Supabase not initialized');
     
     final response =
@@ -375,11 +401,49 @@ class DataRepository {
 
   Future<void> deleteRoom(String roomId) async {
     if (_client == null) throw Exception('Supabase not initialized');
+    
+    // Check for dependent guests before deletion
+    final dependentGuests = getGuestsForRoom(roomId);
+    if (dependentGuests.isNotEmpty) {
+      throw Exception(
+        'Cannot delete room: ${dependentGuests.length} guest(s) are assigned to this room. '
+        'Please delete or reassign the guests first.',
+      );
+    }
+    
+    // Delete associated documents before deleting the room
+    await _documentRepository.deleteDocumentsForEntity(roomId: roomId);
+    
     await _client!.from('rooms').delete().eq('id', roomId);
   }
 
   // CRUD Operations for Guests
   Future<Guest> createGuest(Guest guest) async {
+    // Validate that the apartment and room exist (if provided) before checking Supabase
+    final existingApartmentIds = _apartments.map((a) => a.id).toList();
+    final existingRoomIds = _rooms.map((r) => r.id).toList();
+    
+    if (!guest.validateParentEntitiesExist(
+      existingApartmentIds: existingApartmentIds,
+      existingRoomIds: existingRoomIds,
+    )) {
+      // Determine which validation failed
+      if (guest.apartmentId != null && 
+          !guest.validateApartmentExists(existingApartmentIds)) {
+        throw Exception(
+          'Cannot create guest: Apartment with ID ${guest.apartmentId} does not exist. '
+          'Please select a valid apartment.',
+        );
+      }
+      if (guest.roomId != null && 
+          !guest.validateRoomExists(existingRoomIds)) {
+        throw Exception(
+          'Cannot create guest: Room with ID ${guest.roomId} does not exist. '
+          'Please select a valid room.',
+        );
+      }
+    }
+    
     if (_client == null) throw Exception('Supabase not initialized');
     
     final response =
@@ -403,6 +467,10 @@ class DataRepository {
 
   Future<void> deleteGuest(String guestId) async {
     if (_client == null) throw Exception('Supabase not initialized');
+    
+    // Delete associated documents before deleting the guest
+    await _documentRepository.deleteDocumentsForEntity(guestId: guestId);
+    
     await _client!.from('guests').delete().eq('id', guestId);
   }
 

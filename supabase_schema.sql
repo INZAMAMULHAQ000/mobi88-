@@ -1,3 +1,4 @@
+
 -- Supabase Database Schema for Apartment Management App
 -- Run this SQL in your Supabase SQL Editor to create all tables
 
@@ -102,7 +103,38 @@ CREATE INDEX IF NOT EXISTS idx_guest_payments_guest_id ON guest_payments(guest_i
 CREATE INDEX IF NOT EXISTS idx_guest_payments_paid_at ON guest_payments(paid_at);
 
 -- ============================================
--- 6. ENABLE REALTIME
+-- 6. DOCUMENTS TABLE
+-- ============================================
+CREATE TABLE IF NOT EXISTS documents (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    file_name TEXT NOT NULL,
+    file_type TEXT NOT NULL,
+    file_size INTEGER NOT NULL,
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    uploaded_by UUID NOT NULL,
+    apartment_id TEXT REFERENCES apartments(id) ON DELETE CASCADE,
+    room_id TEXT REFERENCES rooms(id) ON DELETE CASCADE,
+    guest_id TEXT REFERENCES guests(id) ON DELETE CASCADE,
+    storage_path TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    
+    CONSTRAINT valid_entity_association CHECK (
+        (CASE WHEN apartment_id IS NOT NULL THEN 1 ELSE 0 END +
+         CASE WHEN room_id IS NOT NULL THEN 1 ELSE 0 END +
+         CASE WHEN guest_id IS NOT NULL THEN 1 ELSE 0 END) <= 1
+    )
+);
+
+-- Add indexes for faster queries
+CREATE INDEX IF NOT EXISTS idx_documents_apartment ON documents(apartment_id);
+CREATE INDEX IF NOT EXISTS idx_documents_room ON documents(room_id);
+CREATE INDEX IF NOT EXISTS idx_documents_guest ON documents(guest_id);
+CREATE INDEX IF NOT EXISTS idx_documents_uploaded_at ON documents(uploaded_at DESC);
+CREATE INDEX IF NOT EXISTS idx_documents_uploaded_by ON documents(uploaded_by);
+
+-- ============================================
+-- 7. ENABLE REALTIME
 -- ============================================
 -- Enable realtime for all tables
 ALTER PUBLICATION supabase_realtime ADD TABLE apartments;
@@ -110,9 +142,10 @@ ALTER PUBLICATION supabase_realtime ADD TABLE rooms;
 ALTER PUBLICATION supabase_realtime ADD TABLE guests;
 ALTER PUBLICATION supabase_realtime ADD TABLE guest_documents;
 ALTER PUBLICATION supabase_realtime ADD TABLE guest_payments;
+ALTER PUBLICATION supabase_realtime ADD TABLE documents;
 
 -- ============================================
--- 7. ROW LEVEL SECURITY (RLS)
+-- 8. ROW LEVEL SECURITY (RLS)
 -- ============================================
 -- Enable RLS on all tables
 ALTER TABLE apartments ENABLE ROW LEVEL SECURITY;
@@ -120,9 +153,10 @@ ALTER TABLE rooms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE guests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE guest_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE guest_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- 8. RLS POLICIES (Public Access - For Development)
+-- 9. RLS POLICIES (Public Access - For Development)
 -- ============================================
 -- WARNING: These policies allow public access for development.
 -- In production, you should implement proper authentication and user-based policies.
@@ -157,8 +191,14 @@ CREATE POLICY "Enable insert access for all users" ON guest_payments FOR INSERT 
 CREATE POLICY "Enable update access for all users" ON guest_payments FOR UPDATE USING (true);
 CREATE POLICY "Enable delete access for all users" ON guest_payments FOR DELETE USING (true);
 
+-- Documents policies
+CREATE POLICY "Enable read access for all users" ON documents FOR SELECT USING (true);
+CREATE POLICY "Enable insert access for all users" ON documents FOR INSERT WITH CHECK (true);
+CREATE POLICY "Enable update access for all users" ON documents FOR UPDATE USING (true);
+CREATE POLICY "Enable delete access for all users" ON documents FOR DELETE USING (true);
+
 -- ============================================
--- 9. FUNCTIONS FOR AUTOMATIC TIMESTAMP UPDATES
+-- 10. FUNCTIONS FOR AUTOMATIC TIMESTAMP UPDATES
 -- ============================================
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
@@ -178,8 +218,11 @@ CREATE TRIGGER update_rooms_updated_at BEFORE UPDATE ON rooms
 CREATE TRIGGER update_guests_updated_at BEFORE UPDATE ON guests
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
+CREATE TRIGGER update_documents_updated_at BEFORE UPDATE ON documents
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
 -- ============================================
--- 10. SEED DATA WITH PROPER RELATIONSHIPS
+-- 11. SEED DATA WITH PROPER RELATIONSHIPS
 -- ============================================
 -- This creates the example data structure you requested:
 -- Apartment 1a with 10 rooms (X-a1 to X-a10) and guests in specific rooms

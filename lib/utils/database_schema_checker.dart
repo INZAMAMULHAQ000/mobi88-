@@ -3,7 +3,13 @@ import '../supabase_config.dart';
 
 /// Utility class to verify and fix database schema issues
 class DatabaseSchemaChecker {
-  static final SupabaseClient _client = SupabaseConfig.client;
+  static SupabaseClient get _client {
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      throw Exception('Supabase client is not initialized');
+    }
+    return client;
+  }
 
   /// Check if the rooms table has the correct structure
   static Future<bool> verifyRoomsTableStructure() async {

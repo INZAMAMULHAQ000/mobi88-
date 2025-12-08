@@ -3,6 +3,8 @@ import 'models/room.dart';
 import 'models/apartment.dart';
 import 'controllers/room_controller.dart';
 import 'controllers/guest_controller.dart';
+import 'controllers/document_controller.dart';
+import 'widgets/entity_document_section.dart';
 import 'room_guests_screen.dart';
 
 class MyRoomsScreen extends StatefulWidget {
@@ -112,6 +114,30 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
   }
 
   Future<void> _confirmDeleteRoom(Room room) async {
+    // Check for dependent guests
+    final dependentGuests = widget.controller.getGuestsForRoom(room.id);
+    
+    if (dependentGuests.isNotEmpty) {
+      // Show warning dialog about dependent guests
+      await showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Cannot Delete Room'),
+          content: Text(
+            'This room has ${dependentGuests.length} guest(s) assigned to it. '
+            'Please delete or reassign the guests before deleting this room.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    
     final shouldDelete = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -135,10 +161,23 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      await widget.controller.deleteRoom(room.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Room deleted')),
-      );
+      try {
+        await widget.controller.deleteRoom(room.id);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Room deleted')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error deleting room: ${e.toString()}'),
+              backgroundColor: Colors.red.shade600,
+            ),
+          );
+        }
+      }
     }
   }
 
@@ -163,6 +202,31 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
           room: room,
           apartment: widget.apartment!,
         ),
+      ),
+    );
+  }
+
+  void _openRoomDetails(Room room) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => RoomDetailsSheet(
+        room: room,
+        apartment: widget.apartment,
+        onEdit: () {
+          Navigator.of(context).pop();
+          _openEditRoomSheet(room);
+        },
+        onDelete: () {
+          Navigator.of(context).pop();
+          _confirmDeleteRoom(room);
+        },
+        onViewGuests: widget.guestController != null && widget.apartment != null
+            ? () {
+                Navigator.of(context).pop();
+                _navigateToRoomGuests(room);
+              }
+            : null,
       ),
     );
   }
@@ -216,7 +280,8 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
                 room: room,
                 onEdit: () => _openEditRoomSheet(room),
                 onDelete: () => _confirmDeleteRoom(room),
-                onTap: isFiltered ? () => _navigateToRoomGuests(room) : null,
+                onTap: () => _openRoomDetails(room),
+                onViewGuests: isFiltered ? () => _navigateToRoomGuests(room) : null,
               );
             },
             separatorBuilder: (context, index) => const SizedBox(height: 16),
@@ -233,13 +298,15 @@ class _RoomCard extends StatelessWidget {
     required this.room,
     required this.onEdit,
     required this.onDelete,
-    this.onTap,
+    required this.onTap,
+    this.onViewGuests,
   });
 
   final Room room;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
+  final VoidCallback? onViewGuests;
 
   @override
   Widget build(BuildContext context) {
@@ -325,18 +392,30 @@ class _RoomCard extends StatelessWidget {
             ],
             const SizedBox(height: 16),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
-                  tooltip: 'Edit room',
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  tooltip: 'Delete room',
-                  onPressed: onDelete,
-                  color: Colors.red.shade600,
-                  icon: const Icon(Icons.delete_outline),
+                if (onViewGuests != null)
+                  TextButton.icon(
+                    onPressed: onViewGuests,
+                    icon: const Icon(Icons.people_outline),
+                    label: const Text('View Guests'),
+                  )
+                else
+                  const SizedBox.shrink(),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit room',
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete room',
+                      onPressed: onDelete,
+                      color: Colors.red.shade600,
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -691,6 +770,178 @@ class _RoomDraft {
       nightlyRate: room.nightlyRate,
       status: room.status,
       notes: room.notes ?? '',
+    );
+  }
+}
+
+
+/// Room details sheet with document management
+class RoomDetailsSheet extends StatefulWidget {
+  const RoomDetailsSheet({
+    super.key,
+    required this.room,
+    this.apartment,
+    required this.onEdit,
+    required this.onDelete,
+    this.onViewGuests,
+  });
+
+  final Room room;
+  final Apartment? apartment;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback? onViewGuests;
+
+  @override
+  State<RoomDetailsSheet> createState() => _RoomDetailsSheetState();
+}
+
+class _RoomDetailsSheetState extends State<RoomDetailsSheet> {
+  late final DocumentController _documentController;
+
+  @override
+  void initState() {
+    super.initState();
+    _documentController = DocumentController();
+  }
+
+  @override
+  void dispose() {
+    _documentController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    return Container(
+      height: screenHeight * 0.9,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          // Header
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Colors.grey.shade200),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Drag handle
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                // Title and actions
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.room.name,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(Icons.layers_outlined,
+                                  size: 16, color: Colors.black54),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Floor ${widget.room.floor}',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: Colors.black54,
+                                ),
+                              ),
+                              if (widget.apartment != null) ...[
+                                const SizedBox(width: 8),
+                                const Icon(Icons.apartment_outlined,
+                                    size: 16, color: Colors.black54),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    widget.apartment!.name,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: widget.room.status.color.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                      child: Text(
+                        widget.room.status.label,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: widget.room.status.color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // Quick actions
+                Row(
+                  children: [
+                    if (widget.onViewGuests != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: widget.onViewGuests,
+                          icon: const Icon(Icons.people_outline),
+                          label: const Text('View Guests'),
+                        ),
+                      ),
+                    if (widget.onViewGuests != null) const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: widget.onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // Document section
+          Expanded(
+            child: EntityDocumentSection(
+              controller: _documentController,
+              roomId: widget.room.id,
+              entityName: widget.room.name,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

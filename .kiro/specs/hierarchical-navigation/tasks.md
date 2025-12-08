@@ -138,52 +138,86 @@
   - **Property 7: Navigation context preservation**
   - **Validates: Requirements 6.2, 6.5**
 
-- [ ] 9. Add referential integrity validation
+- [x] 9. Add referential integrity validation
+
+
+
+
+
   - Implement validation in room creation to check apartment exists
   - Implement validation in guest creation to check room and apartment exist
   - Show appropriate error messages when validation fails
   - _Requirements: 7.1, 7.2_
 
-- [ ] 9.1 Write property test for room creation referential integrity
+- [x] 9.1 Write property test for room creation referential integrity
+
+
   - **Property 8: Referential integrity on room creation**
   - **Validates: Requirements 7.1**
 
-- [ ] 9.2 Write property test for guest creation referential integrity
+- [x] 9.2 Write property test for guest creation referential integrity
+
   - **Property 9: Referential integrity on guest creation**
   - **Validates: Requirements 7.2**
 
-- [ ] 10. Implement cascade delete or prevention logic
+- [x] 10. Implement cascade delete or prevention logic
+
+
+
+
+
   - Add logic to check for dependent rooms before apartment deletion
   - Add logic to check for dependent guests before room deletion
   - Show confirmation dialog explaining dependent entities
   - Implement cascade delete or prevent deletion based on business rules
   - _Requirements: 7.3, 7.4_
 
-- [ ] 10.1 Write property test for apartment deletion with rooms
+- [x] 10.1 Write property test for apartment deletion with rooms
+
+
   - **Property 10: Apartment deletion with dependent rooms**
   - **Validates: Requirements 7.3**
 
-- [ ] 10.2 Write property test for room deletion with guests
+- [x] 10.2 Write property test for room deletion with guests
+
+
   - **Property 11: Room deletion with dependent guests**
   - **Validates: Requirements 7.4**
 
-- [ ] 11. Enhance main guests module with filtering
+- [x] 11. Enhance main guests module with filtering
+
+
+
+
+
   - Keep existing MyGuestsScreen functionality intact
   - Add optional filtering by apartment or room
   - Ensure all CRUD operations work in main module
   - Allow manual apartment and room selection when creating/editing guests
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [ ] 11.1 Write property test for main module filtering
+- [x] 11.1 Write property test for main module filtering
+
+
   - **Property 12: Main module filtering correctness**
   - **Validates: Requirements 8.5**
 
-- [ ] 12. Update navigation and routing
+- [x] 12. Update navigation and routing
+
+
+
+
+
   - Ensure proper route definitions for new screens
   - Implement breadcrumb or context display in app bars
   - Test navigation flow: apartments → rooms → guests → guest profile
   - Verify back navigation works correctly at each level
   - _Requirements: 6.1, 6.2, 6.5_
 
-- [ ] 13. Checkpoint - Ensure all tests pass
+- [x] 13. Checkpoint - Ensure all tests pass
+
+
+
+
+
   - Ensure all tests pass, ask the user if questions arise.

@@ -14,6 +14,9 @@ void main() {
     // Build our app and trigger a frame.
     await tester.pumpWidget(const ApartmentMgmtApp());
 
+    // Wait for all animations and timers to complete
+    await tester.pumpAndSettle();
+
     // Verify that the dashboard title is present
     expect(find.text('ZAM - Apps'), findsOneWidget);
   });

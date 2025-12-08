@@ -3,6 +3,8 @@ import 'models/apartment.dart';
 import 'controllers/apartment_controller.dart';
 import 'controllers/room_controller.dart';
 import 'controllers/guest_controller.dart';
+import 'controllers/document_controller.dart';
+import 'widgets/entity_document_section.dart';
 import 'my_rooms_screen.dart';
 
 class MyApartmentsScreen extends StatefulWidget {
@@ -88,6 +90,30 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
   }
 
   Future<void> _confirmDeleteApartment(Apartment apartment) async {
+    // Check for dependent rooms
+    final dependentRooms = widget.controller.getRoomsForApartment(apartment.id);
+    
+    if (dependentRooms.isNotEmpty) {
+      // Show warning dialog about dependent rooms
+      await showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Cannot Delete Apartment'),
+          content: Text(
+            'This apartment has ${dependentRooms.length} room(s) associated with it. '
+            'Please delete or reassign the rooms before deleting this apartment.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    
     final shouldDelete = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -111,11 +137,22 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
     );
 
     if (shouldDelete == true && mounted) {
-      await widget.controller.deleteApartment(apartment.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Apartment deleted')),
-        );
+      try {
+        await widget.controller.deleteApartment(apartment.id);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Apartment deleted')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error deleting apartment: ${e.toString()}'),
+              backgroundColor: Colors.red.shade600,
+            ),
+          );
+        }
       }
     }
   }
@@ -129,6 +166,28 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
           apartment: apartment,
           guestController: GuestController(),
         ),
+      ),
+    );
+  }
+
+  void _openApartmentDetails(Apartment apartment) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => ApartmentDetailsSheet(
+        apartment: apartment,
+        onEdit: () {
+          Navigator.of(context).pop();
+          _openEditApartmentSheet(apartment);
+        },
+        onDelete: () {
+          Navigator.of(context).pop();
+          _confirmDeleteApartment(apartment);
+        },
+        onViewRooms: () {
+          Navigator.of(context).pop();
+          _navigateToRooms(apartment);
+        },
       ),
     );
   }
@@ -163,7 +222,8 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
                 apartment: apartment,
                 onEdit: () => _openEditApartmentSheet(apartment),
                 onDelete: () => _confirmDeleteApartment(apartment),
-                onTap: () => _navigateToRooms(apartment),
+                onTap: () => _openApartmentDetails(apartment),
+                onViewRooms: () => _navigateToRooms(apartment),
               );
             },
             separatorBuilder: (context, index) => const SizedBox(height: 16),
@@ -181,12 +241,14 @@ class _ApartmentCard extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     required this.onTap,
+    required this.onViewRooms,
   });
 
   final Apartment apartment;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onTap;
+  final VoidCallback onViewRooms;
 
   @override
   Widget build(BuildContext context) {
@@ -271,18 +333,27 @@ class _ApartmentCard extends StatelessWidget {
             ],
             const SizedBox(height: 16),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
-                  tooltip: 'Edit apartment',
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined),
+                TextButton.icon(
+                  onPressed: onViewRooms,
+                  icon: const Icon(Icons.meeting_room_outlined),
+                  label: const Text('View Rooms'),
                 ),
-                IconButton(
-                  tooltip: 'Delete apartment',
-                  onPressed: onDelete,
-                  color: Colors.red.shade600,
-                  icon: const Icon(Icons.delete_outline),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit apartment',
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete apartment',
+                      onPressed: onDelete,
+                      color: Colors.red.shade600,
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -605,6 +676,164 @@ class _ApartmentDraft {
       monthlyRent: apartment.monthlyRent,
       status: apartment.status,
       notes: apartment.notes ?? '',
+    );
+  }
+}
+
+
+/// Apartment details sheet with document management
+class ApartmentDetailsSheet extends StatefulWidget {
+  const ApartmentDetailsSheet({
+    super.key,
+    required this.apartment,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onViewRooms,
+  });
+
+  final Apartment apartment;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onViewRooms;
+
+  @override
+  State<ApartmentDetailsSheet> createState() => _ApartmentDetailsSheetState();
+}
+
+class _ApartmentDetailsSheetState extends State<ApartmentDetailsSheet> {
+  late final DocumentController _documentController;
+
+  @override
+  void initState() {
+    super.initState();
+    _documentController = DocumentController();
+  }
+
+  @override
+  void dispose() {
+    _documentController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    return Container(
+      height: screenHeight * 0.9,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          // Header
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Colors.grey.shade200),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Drag handle
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                // Title and actions
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.apartment.name,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(Icons.place_outlined,
+                                  size: 16, color: Colors.black54),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  widget.apartment.address,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: widget.apartment.status.color
+                            .withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                      child: Text(
+                        widget.apartment.status.label,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: widget.apartment.status.color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // Quick actions
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: widget.onViewRooms,
+                        icon: const Icon(Icons.meeting_room_outlined),
+                        label: const Text('View Rooms'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: widget.onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // Document section
+          Expanded(
+            child: EntityDocumentSection(
+              controller: _documentController,
+              apartmentId: widget.apartment.id,
+              entityName: widget.apartment.name,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
