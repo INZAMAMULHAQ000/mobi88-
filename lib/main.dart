@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'supabase_config.dart';
 import 'repositories/data_repository.dart';
+import 'repositories/document_repository.dart';
 import 'controllers/apartment_controller.dart';
 import 'controllers/room_controller.dart';
 import 'controllers/guest_controller.dart';
@@ -19,6 +20,9 @@ Future<void> main() async {
     
     // Initialize the data repository
     await DataRepository().initialize();
+    
+    // Initialize the document repository for real-time document updates
+    await DocumentRepository().initialize();
   } catch (e) {
     print('Failed to initialize Supabase: $e');
     print('The app will start with limited functionality.');
