@@ -108,3 +108,15 @@ This document specifies the requirements for a Document Manager module that enab
 2. WHEN a file exceeds the size limit THEN the Document Manager SHALL reject the upload and display an informative error message
 3. WHEN calculating storage usage THEN the Document Manager SHALL track total storage consumed per user
 4. WHEN a user approaches storage limits THEN the Document Manager SHALL display a warning message
+
+### Requirement 9
+
+**User Story:** As a user, I want clear feedback when my document upload completes, so that I know the upload was successful and can immediately see my uploaded document.
+
+#### Acceptance Criteria
+
+1. WHEN a document upload completes successfully THEN the Document Manager SHALL display a success message containing the uploaded document name
+2. WHEN a document upload completes THEN the Document Manager SHALL stop displaying the upload progress spinner
+3. WHEN a document upload completes successfully THEN the Document Manager SHALL immediately display the uploaded document in the document list without requiring a manual refresh
+4. WHEN a document appears in the list after upload THEN the Document Manager SHALL display the document with view, download, and delete options readily available
+5. WHEN the success message is displayed THEN the Document Manager SHALL automatically dismiss it after 3 seconds

@@ -395,6 +395,26 @@ documents/
 *For any* set of uploaded documents, the total storage consumed should equal the sum of all individual file sizes.
 **Validates: Requirements 8.3**
 
+### Property 29: Upload success message includes document name
+
+*For any* successfully uploaded document, the success message displayed should contain the document's filename.
+**Validates: Requirements 9.1**
+
+### Property 30: Upload spinner stops after completion
+
+*For any* document upload (successful or failed), the upload progress spinner should stop displaying after the operation completes.
+**Validates: Requirements 9.2**
+
+### Property 31: Uploaded document appears immediately in list
+
+*For any* successfully uploaded document, the document should appear in the document list immediately without requiring a manual refresh.
+**Validates: Requirements 9.3**
+
+### Property 32: Uploaded document has all action options
+
+*For any* document displayed in the list, the document should have view, download, and delete action options available.
+**Validates: Requirements 9.4**
+
 ## Error Handling
 
 ### Upload Errors

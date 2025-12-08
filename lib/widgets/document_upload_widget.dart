@@ -28,6 +28,7 @@ class _DocumentUploadWidgetState extends State<DocumentUploadWidget> {
   bool _isUploading = false;
   String? _errorMessage;
   String? _successMessage;
+  String? _uploadedFileName;
 
   /// Pick a file and validate it before uploading
   Future<void> _pickAndUploadFile() async {
@@ -89,6 +90,7 @@ class _DocumentUploadWidgetState extends State<DocumentUploadWidget> {
       setState(() {
         _isUploading = true;
         _errorMessage = null;
+        _uploadedFileName = file.name;
       });
 
       await widget.controller.uploadDocument(
@@ -104,7 +106,7 @@ class _DocumentUploadWidgetState extends State<DocumentUploadWidget> {
       if (mounted) {
         setState(() {
           _isUploading = false;
-          _successMessage = 'Document uploaded successfully!';
+          _successMessage = 'Document "$_uploadedFileName" uploaded successfully!';
         });
 
         // Clear success message after 3 seconds
@@ -112,6 +114,7 @@ class _DocumentUploadWidgetState extends State<DocumentUploadWidget> {
           if (mounted) {
             setState(() {
               _successMessage = null;
+              _uploadedFileName = null;
             });
           }
         });
@@ -124,6 +127,7 @@ class _DocumentUploadWidgetState extends State<DocumentUploadWidget> {
       if (mounted) {
         setState(() {
           _isUploading = false;
+          _uploadedFileName = null;
           // Extract user-friendly error message
           String errorMsg = e.toString();
           if (errorMsg.contains('Exception:')) {

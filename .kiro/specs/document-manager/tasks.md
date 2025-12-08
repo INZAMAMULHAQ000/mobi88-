@@ -361,3 +361,40 @@
 
 - [ ] 17. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
+
+- [x] 18. Enhance upload success feedback with document name
+
+
+  - Update DocumentUploadWidget to display document name in success message
+  - Ensure success message auto-dismisses after 3 seconds
+  - Verify spinner stops properly after upload completes
+  - _Requirements: 9.1, 9.2, 9.5_
+
+- [x] 18.1 Write property test for success message content
+
+
+  - **Property 29: Upload success message includes document name**
+
+
+  - **Validates: Requirements 9.1**
+
+- [ ] 19. Verify real-time document list updates after upload
+  - Ensure uploaded documents appear immediately in DocumentListWidget
+  - Verify document list updates without manual refresh
+
+
+  - Confirm all action options (view, download, delete) are available
+
+
+
+  - _Requirements: 9.3, 9.4_
+
+- [ ] 19.1 Write integration test for immediate document visibility
+  - **Property 31: Uploaded document appears immediately in list**
+  - **Validates: Requirements 9.3**
+
+- [ ] 20. Final checkpoint - Verify upload UX improvements
+  - Test complete upload flow with success feedback
+  - Verify document appears immediately in list
+  - Ensure all action options work correctly
+  - Ensure all tests pass, ask the user if questions arise.

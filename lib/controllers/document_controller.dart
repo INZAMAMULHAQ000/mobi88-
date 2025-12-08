@@ -79,6 +79,8 @@ class DocumentController extends ChangeNotifier {
       // Reset progress after a short delay
       await Future.delayed(const Duration(milliseconds: 500));
       _uploadProgress = 0.0;
+      _isLoading = false;
+      notifyListeners();
     } catch (e) {
       _error = e.toString();
       _uploadProgress = 0.0;
