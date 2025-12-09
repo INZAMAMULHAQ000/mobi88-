@@ -7,10 +7,9 @@ import 'repositories/data_repository.dart';
 import 'repositories/document_repository.dart';
 import 'controllers/apartment_controller.dart';
 import 'controllers/room_controller.dart';
-import 'controllers/guest_controller.dart';
 import 'my_apartments_screen.dart';
 import 'my_rooms_screen.dart';
-import 'simple_guests_screen.dart';
+import 'my_guests_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,7 +64,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
   late final List<_DashboardSection> _sections;
   late final ApartmentController _apartmentsController;
   late final RoomController _roomsController;
-  late final GuestController _guestsController;
+  late final MyGuestsController _guestsController;
 
   @override
   void initState() {
@@ -74,7 +73,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
     // Initialize controllers that use real-time data from Supabase
     _apartmentsController = ApartmentController();
     _roomsController = RoomController();
-    _guestsController = GuestController();
+    _guestsController = MyGuestsController();
 
     _sections = [
       _DashboardSection(
@@ -132,7 +131,7 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
     if (section.title == 'My Guests') {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => SimpleGuestsScreen(controller: _guestsController),
+          builder: (_) => MyGuestsScreen(controller: _guestsController),
         ),
       );
       return;

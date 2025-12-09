@@ -592,6 +592,18 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                   labelText: 'Email (optional)',
                   prefixIcon: Icon(Icons.email_outlined),
                 ),
+                validator: (value) {
+                  // Email is optional, so empty is valid
+                  if (value == null || value.trim().isEmpty) {
+                    return null;
+                  }
+                  // Check for @ symbol and domain (no spaces allowed)
+                  final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+                  if (!emailRegex.hasMatch(value.trim())) {
+                    return 'Enter a valid email address';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 16),
               Row(

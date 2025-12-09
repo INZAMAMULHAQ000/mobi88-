@@ -1,111 +1,12 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_config.dart';
 import 'models/guest.dart';
-import 'models/apartment.dart';
-import 'models/room.dart';
 import 'repositories/data_repository.dart';
 import 'controllers/document_controller.dart' as doc_mgr;
 import 'widgets/entity_document_section.dart';
-const List<String> _allowedDocumentExtensions = [
-  'pdf',
-  'doc',
-  'docx',
-  'txt',
-  'jpg',
-  'jpeg',
-  'png',
-  'gif',
-  'heic',
-  'mp4',
-  'mov',
-  'avi',
-  'mkv',
-  'mp3',
-  'wav',
-  'aac',
-  'ogg',
-];
-
-String _humanReadableFileSize(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB'];
-  var size = bytes.toDouble();
-  var unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex += 1;
-  }
-  final display =
-      size % 1 == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
-  return '$display ${units[unitIndex]}';
-}
-
-({IconData icon, Color accent, Color background}) _documentIconStyle(
-    String extension) {
-  final lower = extension.toLowerCase();
-  switch (lower) {
-    case 'pdf':
-      return (
-        icon: Icons.picture_as_pdf_outlined,
-        accent: const Color(0xFFCC2936),
-        background: const Color(0xFFFFE5E7),
-      );
-    case 'jpg':
-    case 'jpeg':
-    case 'png':
-    case 'gif':
-    case 'heic':
-      return (
-        icon: Icons.image_outlined,
-        accent: const Color(0xFF2563EB),
-        background: const Color(0xFFE8EDFF),
-      );
-    case 'mp4':
-    case 'mov':
-    case 'avi':
-    case 'mkv':
-      return (
-        icon: Icons.movie_outlined,
-        accent: const Color(0xFFEA580C),
-        background: const Color(0xFFFFEDD5),
-      );
-    case 'mp3':
-    case 'wav':
-    case 'aac':
-    case 'ogg':
-      return (
-        icon: Icons.audiotrack_outlined,
-        accent: const Color(0xFF7C3AED),
-        background: const Color(0xFFEDE9FE),
-      );
-    case 'doc':
-    case 'docx':
-      return (
-        icon: Icons.description_outlined,
-        accent: const Color(0xFF1B998B),
-        background: const Color(0xFFE6F4F1),
-      );
-    case 'txt':
-      return (
-        icon: Icons.note_outlined,
-        accent: const Color(0xFF6366F1),
-        background: const Color(0xFFE8E9FF),
-      );
-    default:
-      return (
-        icon: Icons.attach_file_outlined,
-        accent: const Color(0xFF4B5563),
-        background: const Color(0xFFE5E7EB),
-      );
-  }
-}
 
 abstract class GuestsRepository {
   const GuestsRepository();
@@ -218,7 +119,8 @@ class SupabaseGuestsRepository implements GuestsRepository {
     return {
       'id': guest.id,
       'full_name': guest.fullName,
-      'apartment': guest.apartment,
+      'apartment_id': guest.apartmentId,
+      'room_id': guest.roomId,
       'phone_number': guest.phoneNumber,
       'email': guest.email,
       'contract_start': guest.contractStart.toIso8601String(),
@@ -281,6 +183,8 @@ class SupabaseGuestsRepository implements GuestsRepository {
         id: guestId,
         fullName: (json['full_name'] as String?) ?? 'Unknown',
         apartment: (json['apartment'] as String?) ?? 'Unknown',
+        apartmentId: json['apartment_id'] as String?,
+        roomId: json['room_id'] as String?,
         phoneNumber: (json['phone_number'] as String?) ?? '',
         email: json['email'] as String?,
         contractStart: DateTime.parse(json['contract_start'] as String),
@@ -487,13 +391,18 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
     var filtered = allGuests;
 
     // Apply apartment filter
-    if (_selectedApartmentFilter != null && _selectedApartmentFilter!.isNotEmpty) {
-      filtered = filtered.where((guest) => guest.apartmentId == _selectedApartmentFilter).toList();
+    if (_selectedApartmentFilter != null &&
+        _selectedApartmentFilter!.isNotEmpty) {
+      filtered = filtered
+          .where((guest) => guest.apartmentId == _selectedApartmentFilter)
+          .toList();
     }
 
     // Apply room filter
     if (_selectedRoomFilter != null && _selectedRoomFilter!.isNotEmpty) {
-      filtered = filtered.where((guest) => guest.roomId == _selectedRoomFilter).toList();
+      filtered = filtered
+          .where((guest) => guest.roomId == _selectedRoomFilter)
+          .toList();
     }
 
     return filtered;
@@ -533,6 +442,8 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       fullName: draft.fullName.trim(),
       apartment: draft.apartment.trim(),
+      apartmentId: draft.apartmentId,
+      roomId: draft.roomId,
       phoneNumber: draft.phoneNumber.trim(),
       email: draft.email.trim().isEmpty ? null : draft.email.trim(),
       contractStart: draft.contractStart,
@@ -566,6 +477,8 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
     final updated = guest.copyWith(
       fullName: draft.fullName.trim(),
       apartment: draft.apartment.trim(),
+      apartmentId: draft.apartmentId,
+      roomId: draft.roomId,
       phoneNumber: draft.phoneNumber.trim(),
       email: draft.email.trim().isEmpty ? null : draft.email.trim(),
       contractStart: draft.contractStart,
@@ -625,7 +538,8 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
   @override
   Widget build(BuildContext context) {
     final dataRepo = DataRepository();
-    final hasActiveFilters = _selectedApartmentFilter != null || _selectedRoomFilter != null;
+    final hasActiveFilters =
+        _selectedApartmentFilter != null || _selectedRoomFilter != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -658,7 +572,7 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
             children: [
               // Filter UI
               Container(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 decoration: BoxDecoration(
                   color: Colors.grey.shade50,
                   border: Border(
@@ -675,27 +589,34 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
                             color: Colors.black87,
                           ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             value: _selectedApartmentFilter,
+                            isDense: true,
+                            isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'Apartment',
-                              prefixIcon: Icon(Icons.apartment_outlined),
+                              hintText: 'Apartment',
+                              prefixIcon: Icon(Icons.apartment_outlined, size: 18),
                               border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 8),
                             ),
                             items: [
                               const DropdownMenuItem<String>(
                                 value: null,
-                                child: Text('All apartments'),
+                                child: Text('All', overflow: TextOverflow.ellipsis),
                               ),
-                              ...apartments.map((apt) => DropdownMenuItem<String>(
-                                    value: apt.id,
-                                    child: Text(apt.name),
-                                  )),
+                              ...apartments
+                                  .map((apt) => DropdownMenuItem<String>(
+                                        value: apt.id,
+                                        child: Text(
+                                          apt.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      )),
                             ],
                             onChanged: (value) {
                               setState(() {
@@ -708,28 +629,35 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             value: _selectedRoomFilter,
+                            isDense: true,
+                            isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'Room',
-                              prefixIcon: Icon(Icons.meeting_room_outlined),
+                              hintText: 'Room',
+                              prefixIcon: Icon(Icons.meeting_room_outlined, size: 18),
                               border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 8),
                             ),
                             items: [
                               const DropdownMenuItem<String>(
                                 value: null,
-                                child: Text('All rooms'),
+                                child: Text('All', overflow: TextOverflow.ellipsis),
                               ),
                               ...rooms
                                   .where((room) =>
                                       _selectedApartmentFilter == null ||
-                                      room.apartmentId == _selectedApartmentFilter)
+                                      room.apartmentId ==
+                                          _selectedApartmentFilter)
                                   .map((room) => DropdownMenuItem<String>(
                                         value: room.id,
-                                        child: Text(room.name),
+                                        child: Text(
+                                          room.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       )),
                             ],
                             onChanged: (value) {
@@ -763,7 +691,8 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
                         itemCount: filteredGuests.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 16),
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: 16),
                         itemBuilder: (context, index) {
                           final guest = filteredGuests[index];
                           return _GuestCard(
@@ -1061,8 +990,11 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
   late final TextEditingController _notesController;
   late DateTime _startDate;
   late DateTime _endDate;
+  String? _selectedApartmentId;
+  String? _selectedRoomId;
 
   final _formKey = GlobalKey<FormState>();
+  final _dataRepo = DataRepository();
 
   @override
   void initState() {
@@ -1086,6 +1018,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
     _notesController = TextEditingController(text: widget.initialDraft.notes);
     _startDate = widget.initialDraft.contractStart;
     _endDate = widget.initialDraft.contractEnd;
+    _selectedApartmentId = widget.initialDraft.apartmentId ?? widget.prefilledApartmentId;
+    _selectedRoomId = widget.initialDraft.roomId ?? widget.prefilledRoomId;
   }
 
   @override
@@ -1147,6 +1081,35 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
       return;
     }
 
+    // Validate date range: end date must be after start date
+    if (!_endDate.isAfter(_startDate)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Contract end date must be after start date.')),
+      );
+      return;
+    }
+
+    // Validate referential integrity
+    if (_selectedApartmentId != null) {
+      final apartmentExists = _dataRepo.apartments.any((apt) => apt.id == _selectedApartmentId);
+      if (!apartmentExists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Selected apartment no longer exists. Please select another.')),
+        );
+        return;
+      }
+    }
+
+    if (_selectedRoomId != null) {
+      final roomExists = _dataRepo.rooms.any((room) => room.id == _selectedRoomId);
+      if (!roomExists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Selected room no longer exists. Please select another.')),
+        );
+        return;
+      }
+    }
+
     if (!Navigator.of(context).canPop()) {
       return;
     }
@@ -1155,6 +1118,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
       _GuestDraft(
         fullName: _nameController.text,
         apartment: _apartmentController.text,
+        apartmentId: _selectedApartmentId,
+        roomId: _selectedRoomId,
         phoneNumber: _phoneController.text,
         email: _emailController.text,
         contractStart: _startDate,
@@ -1172,7 +1137,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
     final theme = Theme.of(context);
     final dateFormatter = MaterialLocalizations.of(context);
     final isLocked = widget.lockApartmentRoom;
-    final hasContext = widget.prefilledApartmentId != null && widget.prefilledRoomId != null;
+    final hasContext =
+        widget.prefilledApartmentId != null && widget.prefilledRoomId != null;
 
     return Padding(
       padding: EdgeInsets.only(bottom: viewInsets.bottom),
@@ -1194,7 +1160,8 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
               if (hasContext && isLocked) ...[
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primary.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
@@ -1235,20 +1202,83 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                 },
               ),
               const SizedBox(height: 16),
-              TextFormField(
-                controller: _apartmentController,
-                textCapitalization: TextCapitalization.words,
-                enabled: !isLocked,
+              // Apartment dropdown selector
+              DropdownButtonFormField<String>(
+                value: _selectedApartmentId,
                 decoration: InputDecoration(
-                  labelText: 'Apartment or unit',
+                  labelText: 'Apartment',
                   prefixIcon: const Icon(Icons.apartment_outlined),
-                  suffixIcon: isLocked ? const Icon(Icons.lock_outline, size: 18) : null,
+                  suffixIcon: isLocked
+                      ? const Icon(Icons.lock_outline, size: 18)
+                      : null,
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Enter the unit name or number';
-                  }
-                  return null;
+                items: [
+                  const DropdownMenuItem<String>(
+                    value: null,
+                    child: Text('No apartment'),
+                  ),
+                  ..._dataRepo.apartments.map((apt) => DropdownMenuItem<String>(
+                        value: apt.id,
+                        child: Text(apt.name),
+                      )),
+                ],
+                onChanged: isLocked ? null : (value) {
+                  setState(() {
+                    _selectedApartmentId = value;
+                    // Clear room selection when apartment changes
+                    if (value == null) {
+                      _selectedRoomId = null;
+                    } else {
+                      // Clear room if it doesn't belong to the selected apartment
+                      if (_selectedRoomId != null) {
+                        final room = _dataRepo.rooms.firstWhere(
+                          (r) => r.id == _selectedRoomId,
+                          orElse: () => _dataRepo.rooms.first,
+                        );
+                        if (room.apartmentId != value) {
+                          _selectedRoomId = null;
+                        }
+                      }
+                    }
+                    // Update apartment text field for backward compatibility
+                    if (value != null) {
+                      final apt = _dataRepo.apartments.firstWhere((a) => a.id == value);
+                      _apartmentController.text = apt.name;
+                    } else {
+                      _apartmentController.text = '';
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 16),
+              // Room dropdown selector
+              DropdownButtonFormField<String>(
+                value: _selectedRoomId,
+                decoration: InputDecoration(
+                  labelText: 'Room (optional)',
+                  prefixIcon: const Icon(Icons.meeting_room_outlined),
+                  suffixIcon: isLocked
+                      ? const Icon(Icons.lock_outline, size: 18)
+                      : null,
+                ),
+                items: [
+                  const DropdownMenuItem<String>(
+                    value: null,
+                    child: Text('No room'),
+                  ),
+                  ..._dataRepo.rooms
+                      .where((room) =>
+                          _selectedApartmentId == null ||
+                          room.apartmentId == _selectedApartmentId)
+                      .map((room) => DropdownMenuItem<String>(
+                            value: room.id,
+                            child: Text(room.name),
+                          )),
+                ],
+                onChanged: isLocked ? null : (value) {
+                  setState(() {
+                    _selectedRoomId = value;
+                  });
                 },
               ),
               const SizedBox(height: 16),
@@ -1274,6 +1304,18 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                   labelText: 'Email (optional)',
                   prefixIcon: Icon(Icons.email_outlined),
                 ),
+                validator: (value) {
+                  // Email is optional, so empty is valid
+                  if (value == null || value.trim().isEmpty) {
+                    return null;
+                  }
+                  // Check for @ symbol and domain (no spaces allowed)
+                  final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+                  if (!emailRegex.hasMatch(value.trim())) {
+                    return 'Enter a valid email address';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 16),
               Row(
@@ -1322,8 +1364,11 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                           return 'Enter monthly rent';
                         }
                         final parsed = double.tryParse(value.trim());
-                        if (parsed == null || parsed < 0) {
+                        if (parsed == null) {
                           return 'Enter a valid amount';
+                        }
+                        if (parsed <= 0) {
+                          return 'Monthly rent must be positive';
                         }
                         return null;
                       },
@@ -1339,6 +1384,20 @@ class _GuestFormSheetState extends State<GuestFormSheet> {
                         labelText: 'Security deposit (₦)',
                         prefixIcon: Icon(Icons.savings_outlined),
                       ),
+                      validator: (value) {
+                        // Security deposit is optional
+                        if (value == null || value.trim().isEmpty) {
+                          return null;
+                        }
+                        final parsed = double.tryParse(value.trim());
+                        if (parsed == null) {
+                          return 'Enter a valid amount';
+                        }
+                        if (parsed < 0) {
+                          return 'Security deposit cannot be negative';
+                        }
+                        return null;
+                      },
                     ),
                   ),
                 ],
@@ -1386,6 +1445,8 @@ class _GuestDraft {
   const _GuestDraft({
     required this.fullName,
     required this.apartment,
+    this.apartmentId,
+    this.roomId,
     required this.phoneNumber,
     required this.email,
     required this.contractStart,
@@ -1397,6 +1458,8 @@ class _GuestDraft {
 
   final String fullName;
   final String apartment;
+  final String? apartmentId;
+  final String? roomId;
   final String phoneNumber;
   final String email;
   final DateTime contractStart;
@@ -1409,6 +1472,8 @@ class _GuestDraft {
     return _GuestDraft(
       fullName: guest.fullName,
       apartment: guest.apartment,
+      apartmentId: guest.apartmentId,
+      roomId: guest.roomId,
       phoneNumber: guest.phoneNumber,
       email: guest.email ?? '',
       contractStart: guest.contractStart,
@@ -1438,11 +1503,15 @@ class GuestDetailsSheet extends StatefulWidget {
 
 class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
   late final doc_mgr.DocumentController _documentController;
+  bool _isOnline = true;
+  String? _errorMessage;
+  bool _isRetrying = false;
 
   @override
   void initState() {
     super.initState();
     _documentController = doc_mgr.DocumentController();
+    _checkConnectivity();
   }
 
   @override
@@ -1451,169 +1520,73 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     super.dispose();
   }
 
+  Future<void> _checkConnectivity() async {
+    try {
+      // Try to ping Supabase to check connectivity
+      await SupabaseConfig.client!.from('guests').select('id').limit(1);
+      if (mounted) {
+        setState(() {
+          _isOnline = true;
+          _errorMessage = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isOnline = false;
+          _errorMessage = 'Network connection lost';
+        });
+      }
+    }
+  }
+
+  Future<void> _retryConnection() async {
+    setState(() {
+      _isRetrying = true;
+      _errorMessage = null;
+    });
+
+    await _checkConnectivity();
+
+    if (mounted) {
+      setState(() {
+        _isRetrying = false;
+      });
+
+      if (_isOnline) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Connection restored'),
+            backgroundColor: Color(0xFF2D6A4F),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Still unable to connect. Please check your network.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
   String _formatCurrency(double value) {
     final hasCents = (value - value.truncateToDouble()).abs() > 0.001;
     return '₦${hasCents ? value.toStringAsFixed(2) : value.toStringAsFixed(0)}';
   }
 
-  Future<void> _addDocument(BuildContext context, Guest guest) async {
-    final result = await showDialog<_DocumentDraft>(
-      context: context,
-      builder: (context) => const _DocumentDialog(),
-    );
-
-    if (result == null || !context.mounted) {
-      return;
-    }
-
-    if (!result.hasAttachment) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a document file to upload.')),
-      );
-      return;
-    }
-
-    final document = GuestDocument(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      title: result.title.trim(),
-      uploadedAt: DateTime.now(),
-      fileName: result.fileName!,
-      fileExtension: result.fileExtension!,
-      fileSize: result.fileSize!,
-      fileBytes: result.fileBytes,
-      filePath: result.filePath,
-      note: result.note.trim().isEmpty ? null : result.note.trim(),
-    );
-
-    widget.controller.addDocument(guest.id, document);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Document added')),
-    );
-  }
-
-  Future<void> _editDocument(
-      BuildContext context, Guest guest, GuestDocument document) async {
-    final result = await showDialog<_DocumentDraft>(
-      context: context,
-      builder: (context) => _DocumentDialog(initialDocument: document),
-    );
-
-    if (result == null || !context.mounted) {
-      return;
-    }
-
-    final updated = document.copyWith(
-      title: result.title.trim(),
-      note: result.note.trim().isEmpty ? null : result.note.trim(),
-      fileName: result.hasAttachment ? result.fileName : null,
-      fileExtension: result.hasAttachment ? result.fileExtension : null,
-      fileSize: result.hasAttachment ? result.fileSize : null,
-      fileBytes: result.hasAttachment ? result.fileBytes : null,
-      filePath: result.hasAttachment ? result.filePath : null,
-    );
-
-    widget.controller.updateDocument(guest.id, document.id, updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Document updated')),
-    );
-  }
-
-  Future<void> _deleteDocument(
-      BuildContext context, Guest guest, GuestDocument document) async {
-    final shouldDelete = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete document'),
-        content: Text('Are you sure you want to delete "${document.title}"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.delete_outline),
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.of(context).pop(true),
-            label: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (shouldDelete == true && context.mounted) {
-      widget.controller.removeDocument(guest.id, document.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Document removed')),
-      );
-    }
-  }
-
-  Future<void> _viewDocument(
-      BuildContext context, GuestDocument document) async {
-    if (!context.mounted) {
-      return;
-    }
-
-    if (kIsWeb) {
+  Future<void> _addPayment(BuildContext context, Guest guest) async {
+    if (!_isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Document preview is not supported on web yet.')),
+          content: Text('Cannot add payment while offline'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
       return;
     }
 
-    try {
-      final existingPath = document.filePath;
-      if (existingPath != null && existingPath.isNotEmpty) {
-        final existingFile = File(existingPath);
-        if (await existingFile.exists()) {
-          final result = await OpenFilex.open(existingFile.path);
-          if (result.type != ResultType.done && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text(
-                      'Could not open file: ${result.message ?? 'Unknown error'}')),
-            );
-          }
-          return;
-        }
-      }
-
-      final fileBytes = document.fileBytes;
-      if (fileBytes == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content:
-                  Text('Document file is not available. Try re-uploading it.')),
-        );
-        return;
-      }
-
-      final tempDir = await getTemporaryDirectory();
-      final sanitizedName =
-          document.fileName.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
-      final tempFile = File('${tempDir.path}/${document.id}_$sanitizedName');
-      await tempFile.writeAsBytes(fileBytes, flush: true);
-
-      final result = await OpenFilex.open(tempFile.path);
-      if (result.type != ResultType.done && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(
-                  'Could not open file: ${result.message ?? 'Unknown error'}')),
-        );
-      }
-    } catch (error) {
-      if (!context.mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open document: $error')),
-      );
-    }
-  }
-
-  Future<void> _addPayment(BuildContext context, Guest guest) async {
     final result = await showDialog<_PaymentDraft>(
       context: context,
       builder: (context) => const _PaymentDialog(),
@@ -1633,14 +1606,45 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
           result.reference.trim().isEmpty ? null : result.reference.trim(),
     );
 
-    widget.controller.addPayment(guest.id, payment);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Payment recorded')),
-    );
+    try {
+      await widget.controller.addPayment(guest.id, payment);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Payment recorded')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        setState(() {
+          _errorMessage = 'Failed to record payment';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to record payment: ${e.toString()}'),
+            backgroundColor: Colors.redAccent,
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () => _addPayment(context, guest),
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _deletePayment(
       BuildContext context, Guest guest, PaymentRecord payment) async {
+    if (!_isOnline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cannot delete payment while offline'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
     final shouldDelete = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1662,10 +1666,94 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
     );
 
     if (shouldDelete == true && context.mounted) {
-      widget.controller.removePayment(guest.id, payment.id);
+      try {
+        await widget.controller.removePayment(guest.id, payment.id);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Payment removed')),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          setState(() {
+            _errorMessage = 'Failed to delete payment';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to delete payment: ${e.toString()}'),
+              backgroundColor: Colors.redAccent,
+              action: SnackBarAction(
+                label: 'Retry',
+                textColor: Colors.white,
+                onPressed: () => _deletePayment(context, guest, payment),
+              ),
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _deleteGuest(BuildContext context, Guest guest) async {
+    if (!_isOnline) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payment removed')),
+        const SnackBar(
+          content: Text('Cannot delete guest while offline'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
+      return;
+    }
+
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete guest'),
+        content: Text(
+          'Are you sure you want to delete ${guest.fullName}? This will also remove all associated documents and payment records.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.delete_outline),
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(context).pop(true),
+            label: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete == true && context.mounted) {
+      try {
+        await widget.controller.removeGuest(guest.id);
+        if (context.mounted) {
+          Navigator.of(context).pop(); // Close the detail sheet
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${guest.fullName} deleted successfully')),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          setState(() {
+            _errorMessage = 'Failed to delete guest';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to delete guest: ${e.toString()}'),
+              backgroundColor: Colors.redAccent,
+              action: SnackBarAction(
+                label: 'Retry',
+                textColor: Colors.white,
+                onPressed: () => _deleteGuest(context, guest),
+              ),
+            ),
+          );
+        }
+      }
     }
   }
 
@@ -1708,6 +1796,56 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                           24, 16, 24, mediaQuery.viewInsets.bottom + 24),
                       sliver: SliverList.list(
                         children: [
+                          // Network status indicator
+                          if (!_isOnline || _errorMessage != null)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 16),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.redAccent.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.redAccent.withOpacity(0.3),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _isRetrying
+                                        ? Icons.refresh
+                                        : Icons.cloud_off_outlined,
+                                    color: Colors.redAccent,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      _errorMessage ??
+                                          'You are offline. Edit and delete operations are disabled.',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: Colors.redAccent.shade700,
+                                          ),
+                                    ),
+                                  ),
+                                  if (!_isRetrying)
+                                    TextButton(
+                                      onPressed: _retryConnection,
+                                      child: const Text('Retry'),
+                                    ),
+                                  if (_isRetrying)
+                                    const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1736,12 +1874,26 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Edit guest',
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  widget.onEdit();
-                                },
+                                tooltip: _isOnline
+                                    ? 'Edit guest'
+                                    : 'Cannot edit while offline',
+                                onPressed: _isOnline
+                                    ? () {
+                                        Navigator.of(context).pop();
+                                        widget.onEdit();
+                                      }
+                                    : null,
                                 icon: const Icon(Icons.edit_outlined),
+                              ),
+                              IconButton(
+                                tooltip: _isOnline
+                                    ? 'Delete guest'
+                                    : 'Cannot delete while offline',
+                                onPressed: _isOnline
+                                    ? () => _deleteGuest(context, guest)
+                                    : null,
+                                icon: const Icon(Icons.delete_outline),
+                                color: _isOnline ? Colors.redAccent : null,
                               ),
                             ],
                           ),
@@ -1869,95 +2021,6 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                           ),
                           const SizedBox(height: 24),
                           _SectionHeader(
-                            title: 'Documents',
-                            action: TextButton.icon(
-                              onPressed: () => _addDocument(context, guest),
-                              icon: const Icon(Icons.upload_file_outlined),
-                              label: const Text('Add document'),
-                            ),
-                          ),
-                          if (guest.documents.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Text(
-                                'No documents uploaded yet.',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: Colors.black54),
-                              ),
-                            )
-                          else
-                            ...guest.documents.map(
-                              (document) {
-                                final style =
-                                    _documentIconStyle(document.fileExtension);
-                                final uploadedAtLabel =
-                                    '${localizations.formatMediumDate(document.uploadedAt)} · '
-                                    '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(document.uploadedAt))}';
-                                final fileDetails =
-                                    '${document.fileName} · ${_humanReadableFileSize(document.fileSize)}';
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 12),
-                                  elevation: 0,
-                                  color: Colors.grey.shade50,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16)),
-                                  child: ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
-                                    leading: CircleAvatar(
-                                      backgroundColor: style.background,
-                                      child:
-                                          Icon(style.icon, color: style.accent),
-                                    ),
-                                    title: Text(document.title),
-                                    subtitle: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(fileDetails),
-                                        Text(uploadedAtLabel),
-                                        if (document.note != null &&
-                                            document.note!.isNotEmpty)
-                                          Text(document.note!),
-                                      ],
-                                    ),
-                                    onTap: () =>
-                                        _viewDocument(context, document),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: 'View',
-                                          onPressed: () =>
-                                              _viewDocument(context, document),
-                                          icon: const Icon(
-                                              Icons.visibility_outlined),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Edit',
-                                          onPressed: () => _editDocument(
-                                              context, guest, document),
-                                          icon: const Icon(Icons.edit_outlined),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Delete',
-                                          color: Colors.redAccent,
-                                          onPressed: () => _deleteDocument(
-                                              context, guest, document),
-                                          icon:
-                                              const Icon(Icons.delete_outline),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          const SizedBox(height: 24),
-                          _SectionHeader(
                             title: 'Managed Documents',
                             action: TextButton.icon(
                               onPressed: () {
@@ -1965,10 +2028,12 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                   context: context,
                                   isScrollControlled: true,
                                   builder: (context) => Container(
-                                    height: MediaQuery.of(context).size.height * 0.9,
+                                    height: MediaQuery.of(context).size.height *
+                                        0.9,
                                     decoration: const BoxDecoration(
                                       color: Colors.white,
-                                      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                                      borderRadius: BorderRadius.vertical(
+                                          top: Radius.circular(20)),
                                     ),
                                     child: EntityDocumentSection(
                                       controller: _documentController,
@@ -1996,7 +2061,9 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                           _SectionHeader(
                             title: 'Payment history',
                             action: TextButton.icon(
-                              onPressed: () => _addPayment(context, guest),
+                              onPressed: _isOnline
+                                  ? () => _addPayment(context, guest)
+                                  : null,
                               icon: const Icon(Icons.playlist_add),
                               label: const Text('Record payment'),
                             ),
@@ -2037,10 +2104,15 @@ class _GuestDetailsSheetState extends State<GuestDetailsSheet> {
                                         '${payment.method}${payment.reference != null ? ' · ${payment.reference}' : ''}',
                                       ),
                                       trailing: IconButton(
-                                        tooltip: 'Delete payment',
-                                        onPressed: () => _deletePayment(
-                                            context, guest, payment),
-                                        color: Colors.redAccent,
+                                        tooltip: _isOnline
+                                            ? 'Delete payment'
+                                            : 'Cannot delete while offline',
+                                        onPressed: _isOnline
+                                            ? () => _deletePayment(
+                                                context, guest, payment)
+                                            : null,
+                                        color:
+                                            _isOnline ? Colors.redAccent : null,
                                         icon: const Icon(Icons.delete_outline),
                                       ),
                                     ),
@@ -2114,277 +2186,6 @@ class _DetailChip extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _DocumentDialog extends StatefulWidget {
-  const _DocumentDialog({this.initialDocument});
-
-  final GuestDocument? initialDocument;
-
-  @override
-  State<_DocumentDialog> createState() => _DocumentDialogState();
-}
-
-class _DocumentDialogState extends State<_DocumentDialog> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _noteController;
-  final _formKey = GlobalKey<FormState>();
-  String? _fileName;
-  String? _fileExtension;
-  int? _fileSize;
-  Uint8List? _fileBytes;
-  String? _filePath;
-
-  bool get _hasNewFile {
-    return _fileName != null &&
-        _fileExtension != null &&
-        _fileSize != null &&
-        (_fileBytes != null || _filePath != null);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _titleController =
-        TextEditingController(text: widget.initialDocument?.title ?? '');
-    _noteController =
-        TextEditingController(text: widget.initialDocument?.note ?? '');
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _noteController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-    final trimmedTitle = _titleController.text.trim();
-    final trimmedNote = _noteController.text.trim();
-
-    if (widget.initialDocument == null && !_hasNewFile) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a document file to upload.')),
-      );
-      return;
-    }
-
-    Navigator.of(context).pop(
-      _DocumentDraft(
-        title: trimmedTitle,
-        note: trimmedNote,
-        fileName: _fileName,
-        fileExtension: _fileExtension,
-        fileSize: _fileSize,
-        fileBytes: _fileBytes,
-        filePath: _filePath,
-      ),
-    );
-  }
-
-  Future<void> _pickFile() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: _allowedDocumentExtensions,
-      withData: true,
-    );
-
-    if (result == null) {
-      return;
-    }
-
-    final picked = result.files.single;
-    final extension = picked.extension?.toLowerCase();
-
-    if (extension == null || !_allowedDocumentExtensions.contains(extension)) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unsupported file type selected.')),
-      );
-      return;
-    }
-
-    setState(() {
-      _fileName = picked.name;
-      _fileExtension = extension;
-      _fileSize = picked.size;
-      _fileBytes = picked.bytes;
-      _filePath = picked.path;
-      if (_titleController.text.trim().isEmpty) {
-        final baseName = picked.name.replaceAll(RegExp(r'\.[^\.]+$'), '');
-        _titleController.text = baseName;
-      }
-    });
-  }
-
-  void _clearSelectedFile() {
-    setState(() {
-      _fileName = null;
-      _fileExtension = null;
-      _fileSize = null;
-      _fileBytes = null;
-      _filePath = null;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final existingDocument = widget.initialDocument;
-    final previewExtension =
-        _hasNewFile ? _fileExtension : existingDocument?.fileExtension;
-    final previewFileName =
-        _hasNewFile ? _fileName : existingDocument?.fileName;
-    final previewFileSize =
-        _hasNewFile ? _fileSize : existingDocument?.fileSize;
-    final previewStyle =
-        previewExtension != null ? _documentIconStyle(previewExtension) : null;
-
-    return AlertDialog(
-      title: Text(existingDocument == null ? 'Add document' : 'Edit document'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _titleController,
-              decoration: const InputDecoration(
-                labelText: 'Document name',
-                prefixIcon: Icon(Icons.description_outlined),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Enter a name';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _noteController,
-              maxLines: 3,
-              minLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Notes (optional)',
-                prefixIcon: Icon(Icons.edit_note_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _pickFile,
-                  icon: const Icon(Icons.upload_file_outlined),
-                  label: const Text('Upload file'),
-                ),
-                if (previewFileName != null &&
-                    previewFileSize != null &&
-                    previewStyle != null) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: previewStyle.background,
-                        child:
-                            Icon(previewStyle.icon, color: previewStyle.accent),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              previewFileName,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _humanReadableFileSize(previewFileSize),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: Colors.black54),
-                            ),
-                            if (!_hasNewFile && existingDocument != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'Current file will be kept unless you upload a new one.',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                          color: Colors.black45,
-                                          fontStyle: FontStyle.italic),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (_hasNewFile)
-                        IconButton(
-                          tooltip: 'Remove selected file',
-                          onPressed: _clearSelectedFile,
-                          icon: const Icon(Icons.close),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(existingDocument == null ? 'Add' : 'Save'),
-        ),
-      ],
-    );
-  }
-}
-
-class _DocumentDraft {
-  const _DocumentDraft({
-    required this.title,
-    required this.note,
-    this.fileName,
-    this.fileExtension,
-    this.fileSize,
-    this.fileBytes,
-    this.filePath,
-  });
-
-  final String title;
-  final String note;
-  final String? fileName;
-  final String? fileExtension;
-  final int? fileSize;
-  final Uint8List? fileBytes;
-  final String? filePath;
-
-  bool get hasAttachment {
-    return fileName != null &&
-        fileExtension != null &&
-        fileSize != null &&
-        (fileBytes != null || filePath != null);
   }
 }
 
