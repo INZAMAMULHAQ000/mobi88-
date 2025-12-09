@@ -272,20 +272,23 @@ class _MyRoomsScreenState extends State<MyRoomsScreen> {
             );
           }
 
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-            itemBuilder: (context, index) {
-              final room = rooms[index];
-              return _RoomCard(
-                room: room,
-                onEdit: () => _openEditRoomSheet(room),
-                onDelete: () => _confirmDeleteRoom(room),
-                onTap: () => _openRoomDetails(room),
-                onViewGuests: isFiltered ? () => _navigateToRoomGuests(room) : null,
-              );
-            },
-            separatorBuilder: (context, index) => const SizedBox(height: 16),
-            itemCount: rooms.length,
+          return RefreshIndicator(
+            onRefresh: () => widget.controller.refresh(),
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+              itemBuilder: (context, index) {
+                final room = rooms[index];
+                return _RoomCard(
+                  room: room,
+                  onEdit: () => _openEditRoomSheet(room),
+                  onDelete: () => _confirmDeleteRoom(room),
+                  onTap: () => _openRoomDetails(room),
+                  onViewGuests: isFiltered ? () => _navigateToRoomGuests(room) : null,
+                );
+              },
+              separatorBuilder: (context, index) => const SizedBox(height: 16),
+              itemCount: rooms.length,
+            ),
           );
         },
       ),

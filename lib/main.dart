@@ -10,6 +10,7 @@ import 'controllers/room_controller.dart';
 import 'my_apartments_screen.dart';
 import 'my_rooms_screen.dart';
 import 'my_guests_screen.dart';
+import 'document_manager_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -132,6 +133,15 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => MyGuestsScreen(controller: _guestsController),
+        ),
+      );
+      return;
+    }
+
+    if (section.title == 'Document Manager') {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const DocumentManagerScreen(),
         ),
       );
       return;

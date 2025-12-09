@@ -25,6 +25,28 @@ class DocumentController extends ChangeNotifier {
   String? _filterRoomId;
   String? _filterGuestId;
 
+  // Tree navigation state
+  String? _selectedEntityType; // 'apartment', 'room', or 'guest'
+  String? _selectedEntityId;
+  final Map<String, bool> _expandedBranches = {
+    'apartments': false,
+    'rooms': false,
+    'guests': false,
+  };
+
+  // Entity folder data (entityId -> document count)
+  Map<String, int> _apartmentFolders = {};
+  Map<String, int> _roomFolders = {};
+  Map<String, int> _guestFolders = {};
+
+  // Tree navigation getters
+  String? get selectedEntityType => _selectedEntityType;
+  String? get selectedEntityId => _selectedEntityId;
+  Map<String, bool> get expandedBranches => Map.unmodifiable(_expandedBranches);
+  Map<String, int> get apartmentFolders => Map.unmodifiable(_apartmentFolders);
+  Map<String, int> get roomFolders => Map.unmodifiable(_roomFolders);
+  Map<String, int> get guestFolders => Map.unmodifiable(_guestFolders);
+
   DocumentController() {
     _initialize();
   }
@@ -149,6 +171,35 @@ class DocumentController extends ChangeNotifier {
     }
   }
 
+  /// Move a document to a different entity association
+  Future<void> moveDocument({
+    required String documentId,
+    String? newApartmentId,
+    String? newRoomId,
+    String? newGuestId,
+  }) async {
+    try {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+
+      await _repository.moveDocument(
+        documentId: documentId,
+        newApartmentId: newApartmentId,
+        newRoomId: newRoomId,
+        newGuestId: newGuestId,
+      );
+
+      _isLoading = false;
+      notifyListeners();
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   /// Filter documents by entity
   void filterByEntity({
     String? apartmentId,
@@ -253,6 +304,91 @@ class DocumentController extends ChangeNotifier {
   /// Returns a value between 0.0 and 1.0
   double getStorageUsagePercentage(String userId, {int limitBytes = 100 * 1024 * 1024}) {
     return _repository.getStorageUsagePercentage(userId, limitBytes: limitBytes);
+  }
+
+  /// Select an entity folder in the tree navigation
+  /// This will filter documents to show only those associated with the selected entity
+  void selectEntityFolder(String entityType, String entityId) {
+    _selectedEntityType = entityType;
+    _selectedEntityId = entityId;
+
+    // Filter documents based on the selected entity
+    switch (entityType) {
+      case 'apartment':
+        filterByEntity(apartmentId: entityId);
+        break;
+      case 'room':
+        filterByEntity(roomId: entityId);
+        break;
+      case 'guest':
+        filterByEntity(guestId: entityId);
+        break;
+      default:
+        clearFilter();
+    }
+
+    notifyListeners();
+  }
+
+  /// Toggle the expansion state of a branch in the tree navigation
+  void toggleBranch(String branchName) {
+    if (_expandedBranches.containsKey(branchName)) {
+      _expandedBranches[branchName] = !_expandedBranches[branchName]!;
+      notifyListeners();
+    }
+  }
+
+  /// Load entity folders with document counts
+  /// This fetches all apartments, rooms, and guests with their document counts
+  Future<void> loadEntityFolders() async {
+    try {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+
+      // Load all entity folders in parallel
+      final results = await Future.wait([
+        _repository.getApartmentFolders(),
+        _repository.getRoomFolders(),
+        _repository.getGuestFolders(),
+      ]);
+
+      _apartmentFolders = results[0];
+      _roomFolders = results[1];
+      _guestFolders = results[2];
+
+      _isLoading = false;
+      notifyListeners();
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Manually refresh data from the repository
+  /// Returns a Future that completes when the refresh is done
+  Future<void> refresh() async {
+    try {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+
+      // Refresh documents and entity folders
+      await Future.wait([
+        _repository.refreshDocuments(),
+        loadEntityFolders(),
+      ]);
+
+      _isLoading = false;
+      notifyListeners();
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   @override

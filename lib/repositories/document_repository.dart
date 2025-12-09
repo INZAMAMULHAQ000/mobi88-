@@ -548,6 +548,171 @@ class DocumentRepository {
     throw lastException ?? Exception('Download failed after $maxRetries attempts');
   }
 
+  /// Move a document to a different entity association
+  /// Updates the entity association and moves the file in storage if needed
+  Future<Document> moveDocument({
+    required String documentId,
+    String? newApartmentId,
+    String? newRoomId,
+    String? newGuestId,
+    int maxRetries = 3,
+  }) async {
+    if (_client == null) throw Exception('Unable to connect to the server. Please check your internet connection.');
+
+    // Validate that at most one entity is specified
+    final entityCount = [newApartmentId, newRoomId, newGuestId]
+        .where((id) => id != null)
+        .length;
+    if (entityCount > 1) {
+      throw Exception('Document can only be associated with one entity at a time');
+    }
+
+    // Validate that the destination entity exists
+    if (newApartmentId != null || newRoomId != null || newGuestId != null) {
+      final entityExists = await validateEntityExists(
+        apartmentId: newApartmentId,
+        roomId: newRoomId,
+        guestId: newGuestId,
+      );
+
+      if (!entityExists) {
+        String entityType = newApartmentId != null
+            ? 'Apartment'
+            : newRoomId != null
+                ? 'Room'
+                : 'Guest';
+        String entityId = newApartmentId ?? newRoomId ?? newGuestId ?? '';
+        throw Exception(
+            'Cannot move document: The destination $entityType (ID: $entityId) does not exist. Please refresh and try again.');
+      }
+    }
+
+    // Get the current document
+    final docResponse = await _client!
+        .from('documents')
+        .select()
+        .eq('id', documentId)
+        .single();
+
+    final currentDocument = Document.fromJson(docResponse);
+
+    // Determine if we need to move the file in storage
+    // (only if moving between different entity types)
+    final currentEntityType = currentDocument.entityType;
+    final newEntityType = newApartmentId != null
+        ? 'apartment'
+        : newRoomId != null
+            ? 'room'
+            : newGuestId != null
+                ? 'guest'
+                : null;
+
+    String newStoragePath = currentDocument.storagePath;
+    bool needsStorageMove = currentEntityType != newEntityType;
+
+    if (needsStorageMove) {
+      // Generate new storage path
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final uniqueId = '${currentDocument.uploadedBy}_$timestamp';
+
+      if (newApartmentId != null) {
+        newStoragePath = 'apartments/$newApartmentId/${uniqueId}_${currentDocument.fileName}';
+      } else if (newRoomId != null) {
+        newStoragePath = 'rooms/$newRoomId/${uniqueId}_${currentDocument.fileName}';
+      } else if (newGuestId != null) {
+        newStoragePath = 'guests/$newGuestId/${uniqueId}_${currentDocument.fileName}';
+      } else {
+        newStoragePath = 'general/${uniqueId}_${currentDocument.fileName}';
+      }
+    }
+
+    // Retry logic for move operation
+    int attempt = 0;
+    Exception? lastException;
+    bool fileMovedInStorage = false;
+
+    while (attempt < maxRetries) {
+      try {
+        // If we need to move in storage, do it first
+        if (needsStorageMove && !fileMovedInStorage) {
+          // Download the file
+          final fileBytes = await _client!.storage
+              .from(_bucketName)
+              .download(currentDocument.storagePath);
+
+          // Upload to new location
+          await _client!.storage.from(_bucketName).uploadBinary(
+                newStoragePath,
+                fileBytes,
+                fileOptions: FileOptions(
+                  upsert: false,
+                ),
+              );
+
+          fileMovedInStorage = true;
+
+          // Delete from old location
+          await _client!.storage
+              .from(_bucketName)
+              .remove([currentDocument.storagePath]);
+        }
+
+        // Update database with new entity association and storage path
+        final updateData = {
+          'apartment_id': newApartmentId,
+          'room_id': newRoomId,
+          'guest_id': newGuestId,
+          'storage_path': newStoragePath,
+          'updated_at': DateTime.now().toIso8601String(),
+        };
+
+        final response = await _client!
+            .from('documents')
+            .update(updateData)
+            .eq('id', documentId)
+            .select()
+            .single();
+
+        return Document.fromJson(response);
+      } catch (e) {
+        lastException = e is Exception ? e : Exception(e.toString());
+        attempt++;
+
+        // If we've exhausted retries, handle rollback
+        if (attempt >= maxRetries) {
+          // If we moved the file in storage but database update failed, try to rollback
+          if (fileMovedInStorage) {
+            try {
+              // Try to restore the file to original location
+              final fileBytes = await _client!.storage
+                  .from(_bucketName)
+                  .download(newStoragePath);
+
+              await _client!.storage.from(_bucketName).uploadBinary(
+                    currentDocument.storagePath,
+                    fileBytes,
+                    fileOptions: FileOptions(
+                      upsert: true,
+                    ),
+                  );
+
+              // Delete from new location
+              await _client!.storage.from(_bucketName).remove([newStoragePath]);
+            } catch (rollbackError) {
+              print('Failed to rollback storage move: $rollbackError');
+            }
+          }
+          rethrow;
+        }
+
+        // Exponential backoff: wait before retrying
+        await Future.delayed(Duration(milliseconds: 100 * (1 << attempt)));
+      }
+    }
+
+    throw lastException ?? Exception('Move failed after $maxRetries attempts');
+  }
+
   /// Validate file size (10MB limit)
   bool validateFileSize(int fileSize) {
     return Document.validateFileSize(fileSize);
@@ -609,6 +774,117 @@ class DocumentRepository {
   double getStorageUsagePercentage(String userId, {int limitBytes = 100 * 1024 * 1024}) {
     final userStorage = calculateStorageForUser(userId);
     return (userStorage / limitBytes).clamp(0.0, 1.0);
+  }
+
+  /// Get apartment folders with document counts
+  /// Returns a map of apartment ID to document count
+  Future<Map<String, int>> getApartmentFolders() async {
+    if (_client == null) throw Exception('Unable to connect to the server. Please check your internet connection.');
+
+    try {
+      // Get all apartments
+      final apartmentsResponse = await _client!
+          .from('apartments')
+          .select('id');
+
+      final apartments = apartmentsResponse as List;
+      final folderMap = <String, int>{};
+
+      // Count documents for each apartment
+      for (final apartment in apartments) {
+        final apartmentId = apartment['id'] as String;
+        final count = _documents.where((doc) => doc.apartmentId == apartmentId).length;
+        folderMap[apartmentId] = count;
+      }
+
+      return folderMap;
+    } catch (e) {
+      print('Error loading apartment folders: $e');
+      rethrow;
+    }
+  }
+
+  /// Get room folders with document counts
+  /// Returns a map of room ID to document count
+  Future<Map<String, int>> getRoomFolders() async {
+    if (_client == null) throw Exception('Unable to connect to the server. Please check your internet connection.');
+
+    try {
+      // Get all rooms
+      final roomsResponse = await _client!
+          .from('rooms')
+          .select('id');
+
+      final rooms = roomsResponse as List;
+      final folderMap = <String, int>{};
+
+      // Count documents for each room
+      for (final room in rooms) {
+        final roomId = room['id'] as String;
+        final count = _documents.where((doc) => doc.roomId == roomId).length;
+        folderMap[roomId] = count;
+      }
+
+      return folderMap;
+    } catch (e) {
+      print('Error loading room folders: $e');
+      rethrow;
+    }
+  }
+
+  /// Get guest folders with document counts
+  /// Returns a map of guest ID to document count
+  Future<Map<String, int>> getGuestFolders() async {
+    if (_client == null) throw Exception('Unable to connect to the server. Please check your internet connection.');
+
+    try {
+      // Get all guests
+      final guestsResponse = await _client!
+          .from('guests')
+          .select('id');
+
+      final guests = guestsResponse as List;
+      final folderMap = <String, int>{};
+
+      // Count documents for each guest
+      for (final guest in guests) {
+        final guestId = guest['id'] as String;
+        final count = _documents.where((doc) => doc.guestId == guestId).length;
+        folderMap[guestId] = count;
+      }
+
+      return folderMap;
+    } catch (e) {
+      print('Error loading guest folders: $e');
+      rethrow;
+    }
+  }
+
+  /// Manually refresh documents data from the database
+  Future<void> refreshDocuments() async {
+    if (_client == null) {
+      throw Exception('Unable to connect to the server. Please check your internet connection.');
+    }
+
+    try {
+      final documentsResponse = await _client!
+          .from('documents')
+          .select()
+          .order('uploaded_at', ascending: false)
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => throw TimeoutException(
+                'Failed to connect to Supabase. Please check your internet connection.'),
+          );
+
+      _documents = (documentsResponse as List)
+          .map((json) => Document.fromJson(json))
+          .toList();
+      _documentsController.add(_documents);
+    } catch (e) {
+      print('Error refreshing documents: $e');
+      rethrow;
+    }
   }
 
   /// Dispose of resources

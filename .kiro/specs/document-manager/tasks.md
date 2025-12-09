@@ -402,3 +402,271 @@
   - Verify document appears immediately in list
   - Ensure all action options work correctly
   - Ensure all tests pass, ask the user if questions arise.
+
+
+- [x] 21. Add move document functionality to DocumentRepository
+
+
+
+
+
+  - Implement moveDocument method that updates entity associations
+  - Update storage path if needed when moving between entity types
+  - Add validation to ensure destination entity exists
+  - Broadcast move events via real-time subscriptions
+  - _Requirements: 13.2, 13.4_
+
+- [x] 21.1 Write property test for move operations
+
+
+  - **Property 40: Move updates document association**
+  - **Property 43: Failed move preserves original location**
+  - **Validates: Requirements 13.2, 13.5**
+
+
+- [x] 21.2 Write property test for move real-time updates
+
+  - **Property 42: Move broadcasts to all clients**
+  - **Validates: Requirements 13.4**
+
+- [x] 22. Extend DocumentController with tree navigation state
+
+
+
+
+
+  - Add selectedEntityType and selectedEntityId properties
+  - Add expandedBranches map to track branch expansion state
+  - Add entity folder maps (apartmentFolders, roomFolders, guestFolders)
+  - Implement selectEntityFolder method
+  - Implement toggleBranch method
+  - Implement loadEntityFolders method to fetch entity folder data
+  - _Requirements: 11.2, 11.3, 11.4, 12.1, 12.4_
+
+- [x] 22.1 Write unit tests for tree navigation state management
+
+
+  - Test branch expansion/collapse
+  - Test folder selection
+  - Test entity folder loading
+  - _Requirements: 11.2, 11.3, 12.4_
+
+- [x] 23. Create Document Manager main screen
+
+
+
+
+
+  - Create new screen file (document_manager_screen.dart)
+  - Add navigation from home screen Document Manager card
+  - Implement two-column layout (tree navigation + content area)
+  - Add app bar with title and back button
+  - Handle empty state when no documents exist
+  - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5_
+
+- [x] 23.1 Write widget tests for Document Manager screen
+
+
+  - Test navigation from home screen
+  - Test screen layout and structure
+  - Test empty state display
+  - Test back navigation
+  - _Requirements: 10.1, 10.4, 10.5_
+
+- [x] 24. Build TreeNavigationWidget
+
+
+
+
+
+
+
+
+
+
+
+
+
+  - Create widget to display expandable branches (Apartments, Rooms, Guests)
+  - Implement branch expansion/collapse on tap
+  - Display entity folders within expanded branches
+  - Show entity name and document count for each folder
+  - Highlight selected entity folder
+  - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5, 12.4_
+
+- [x] 24.1 Write property test for branch expansion
+
+
+  - **Property 33: Branch expansion shows all entities**
+  - **Validates: Requirements 11.4**
+
+- [x] 24.2 Write property test for entity folder display
+
+
+  - **Property 34: Entity folder displays name and document count**
+  - **Property 45: Folder shows document count**
+  - **Validates: Requirements 11.5, 14.2**
+
+- [x] 24.3 Write property test for folder highlighting
+
+
+  - **Property 37: Folder selection highlights in tree**
+  - **Validates: Requirements 12.4**
+
+- [x] 25. Connect tree navigation to document filtering
+
+
+
+
+
+  - Update DocumentController to filter documents when folder is selected
+  - Implement folder selection handler in Document Manager screen
+  - Update document list to show only documents for selected entity
+  - Update document list when different folder is selected
+  - _Requirements: 12.1, 12.5_
+
+- [x] 25.1 Write property test for folder selection filtering
+
+
+  - **Property 35: Folder selection filters documents correctly**
+  - **Property 38: Folder selection updates document list**
+  - **Validates: Requirements 12.1, 12.5**
+
+- [x] 26. Add move document action to DocumentActionsWidget
+
+
+
+
+
+  - Add "Move" button/option to document actions
+  - Create move dialog showing all entity folders organized by branch
+  - Implement destination folder selection
+  - Call DocumentController.moveDocument on confirmation
+  - Update UI to remove document from current view after move
+  - Update document counts in tree navigation
+  - _Requirements: 13.1, 13.2, 13.3_
+
+- [x] 26.1 Write property test for move dialog
+
+
+  - **Property 39: Move dialog shows all entity folders**
+  - **Validates: Requirements 13.1**
+
+- [x] 26.2 Write property test for move UI updates
+
+
+  - **Property 41: Move removes document from current view**
+  - **Validates: Requirements 13.3**
+
+- [x] 27. Add file type icons to document display
+
+
+
+
+  - Create icon mapping for PDF, JPG, PNG, Excel, Word file types
+  - Implement file type detection from extension
+  - Display appropriate icon for each document in list
+  - Add generic file icon for unrecognized types
+  - Add tooltips showing full file type name on hover
+  - _Requirements: 14.1, 14.4, 14.5_
+
+- [x] 27.1 Write property test for file type icons
+
+  - **Property 44: File type icons are displayed**
+  - **Validates: Requirements 14.1**
+
+- [x] 28. Implement upload from Document Manager screen
+
+
+
+
+
+  - Add upload button to content area when entity folder is selected
+  - Disable upload button when no folder is selected
+  - Associate uploaded documents with currently selected entity
+  - Update document list immediately after upload
+  - Update document count in tree navigation
+  - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5_
+
+- [x] 28.1 Write property test for upload button state
+
+
+  - **Property 46: Upload button appears when folder selected**
+  - **Validates: Requirements 15.1**
+
+- [x] 28.2 Write property test for upload entity association
+
+
+  - **Property 47: Upload associates with selected entity**
+  - **Property 48: Upload appears immediately in current view**
+  - **Validates: Requirements 15.3, 15.4**
+
+- [x] 29. Update document display to include all required fields
+
+
+
+
+
+  - Ensure document list shows filename, file type, uploaded date, and file size
+  - Format dates and file sizes appropriately
+  - Add visual separation between document entries
+  - _Requirements: 12.2_
+
+- [x] 29.1 Write property test for document field display
+
+
+  - **Property 36: Document display includes all required fields**
+  - **Validates: Requirements 12.2**
+
+- [x] 30. Add empty state handling for entity folders
+
+
+
+
+
+  - Display empty state message when selected folder has no documents
+  - Include upload option in empty state
+  - Style empty state appropriately
+  - _Requirements: 12.3_
+
+- [x] 31. Checkpoint - Ensure all tree navigation and move tests pass
+
+
+
+
+
+
+
+
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [x] 32. Integration testing for Document Manager screen
+
+
+
+
+
+  - Test complete workflow: navigate to screen → expand branch → select folder → view documents
+  - Test upload from tree view workflow
+  - Test move document workflow
+  - Test real-time updates in tree view
+  - _Requirements: 10.1, 11.2, 12.1, 13.2, 15.3_
+
+- [x] 32.1 Write integration test for tree navigation workflow
+
+
+  - Test branch expansion, folder selection, and document filtering
+  - _Requirements: 11.2, 11.4, 12.1_
+
+- [x] 32.2 Write integration test for move workflow
+
+
+  - Test complete move operation from selection to UI update
+  - _Requirements: 13.1, 13.2, 13.3_
+
+- [ ] 33. Final checkpoint - Verify complete Document Manager functionality
+  - Test all tree navigation features
+  - Test all move operations
+  - Test upload from tree view
+  - Verify real-time updates across all views
+  - Ensure all tests pass, ask the user if questions arise.

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import '../controllers/document_controller.dart';
 import '../models/document.dart';
+import '../repositories/data_repository.dart';
 
 /// Widget providing rename, download, and delete actions for documents
 class DocumentActionsWidget extends StatefulWidget {
@@ -25,6 +26,7 @@ class DocumentActionsWidget extends StatefulWidget {
 class _DocumentActionsWidgetState extends State<DocumentActionsWidget> {
   bool _isLoading = false;
   String? _errorMessage;
+  final DataRepository _dataRepository = DataRepository();
 
   /// Show rename dialog
   Future<void> _showRenameDialog() async {
@@ -300,6 +302,215 @@ class _DocumentActionsWidgetState extends State<DocumentActionsWidget> {
     }
   }
 
+  /// Show move dialog with entity folder selection
+  Future<void> _showMoveDialog() async {
+    // Load entity data
+    final apartments = _dataRepository.apartments;
+    final rooms = _dataRepository.rooms;
+    final guests = _dataRepository.guests;
+
+    // Track selected entity
+    String? selectedEntityType;
+    String? selectedEntityId;
+
+    final result = await showDialog<Map<String, String?>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Move Document'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Select destination folder for "${widget.document.fileName}"',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  // Apartments branch
+                  ExpansionTile(
+                    title: const Text('Apartments'),
+                    leading: const Icon(Icons.apartment),
+                    children: apartments.map((apartment) {
+                      final isSelected = selectedEntityType == 'apartment' && 
+                                       selectedEntityId == apartment.id;
+                      return ListTile(
+                        title: Text(apartment.name),
+                        subtitle: Text(apartment.address),
+                        selected: isSelected,
+                        selectedTileColor: Colors.blue.shade50,
+                        onTap: () {
+                          setState(() {
+                            selectedEntityType = 'apartment';
+                            selectedEntityId = apartment.id;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  
+                  // Rooms branch
+                  ExpansionTile(
+                    title: const Text('Rooms'),
+                    leading: const Icon(Icons.meeting_room),
+                    children: rooms.map((room) {
+                      final isSelected = selectedEntityType == 'room' && 
+                                       selectedEntityId == room.id;
+                      final apartment = _dataRepository.getApartmentById(room.apartmentId);
+                      return ListTile(
+                        title: Text(room.name),
+                        subtitle: Text(apartment?.name ?? 'Unknown Apartment'),
+                        selected: isSelected,
+                        selectedTileColor: Colors.blue.shade50,
+                        onTap: () {
+                          setState(() {
+                            selectedEntityType = 'room';
+                            selectedEntityId = room.id;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  
+                  // Guests branch
+                  ExpansionTile(
+                    title: const Text('Guests'),
+                    leading: const Icon(Icons.person),
+                    children: guests.map((guest) {
+                      final isSelected = selectedEntityType == 'guest' && 
+                                       selectedEntityId == guest.id;
+                      return ListTile(
+                        title: Text(guest.fullName),
+                        subtitle: Text(guest.apartment),
+                        selected: isSelected,
+                        selectedTileColor: Colors.blue.shade50,
+                        onTap: () {
+                          setState(() {
+                            selectedEntityType = 'guest';
+                            selectedEntityId = guest.id;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: selectedEntityId != null
+                  ? () {
+                      Navigator.of(context).pop({
+                        'entityType': selectedEntityType,
+                        'entityId': selectedEntityId,
+                      });
+                    }
+                  : null,
+              child: const Text('Move'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (result != null && result['entityId'] != null) {
+      await _performMove(
+        result['entityType']!,
+        result['entityId']!,
+      );
+    }
+  }
+
+  /// Perform move operation
+  Future<void> _performMove(String entityType, String entityId) async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      // Determine which entity ID to pass based on type
+      String? apartmentId;
+      String? roomId;
+      String? guestId;
+
+      switch (entityType) {
+        case 'apartment':
+          apartmentId = entityId;
+          break;
+        case 'room':
+          roomId = entityId;
+          break;
+        case 'guest':
+          guestId = entityId;
+          break;
+      }
+
+      await widget.controller.moveDocument(
+        documentId: widget.document.id,
+        newApartmentId: apartmentId,
+        newRoomId: roomId,
+        newGuestId: guestId,
+      );
+
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+
+        // Show success message
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text('Document moved successfully'),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+
+        widget.onActionComplete?.call();
+      }
+    } catch (e) {
+      if (mounted) {
+        // Extract user-friendly error message
+        String errorMsg = e.toString();
+        if (errorMsg.contains('Exception:')) {
+          errorMsg = errorMsg.replaceFirst('Exception:', '').trim();
+        }
+
+        setState(() {
+          _isLoading = false;
+          _errorMessage = errorMsg;
+        });
+
+        // Show error message
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_errorMessage!),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -339,6 +550,14 @@ class _DocumentActionsWidgetState extends State<DocumentActionsWidget> {
                 onPressed: _showRenameDialog,
                 icon: const Icon(Icons.edit_outlined),
                 label: const Text('Rename'),
+              ),
+              const SizedBox(height: 8),
+
+              // Move button
+              OutlinedButton.icon(
+                onPressed: _showMoveDialog,
+                icon: const Icon(Icons.drive_file_move_outlined),
+                label: const Text('Move'),
               ),
               const SizedBox(height: 8),
 

@@ -2,70 +2,91 @@
 
 ## Overview
 
-The Document Manager module provides comprehensive document management capabilities within the apartment management system. It enables users to upload, view, update, and delete documents with real-time synchronization across all clients. The module integrates with Supabase Storage for file storage and Supabase Database for metadata management, following the existing architectural patterns established in the codebase.
+The Document Manager module provides comprehensive document management capabilities within the apartment management system through a standalone file-manager interface. It enables users to upload, view, update, move, and delete documents with real-time synchronization across all clients. The module features a tree-based navigation system with expandable branches for Apartments, Rooms, and Guests, allowing users to browse and manage documents organized by entity associations.
 
-The design follows the repository pattern already implemented in the application, with a dedicated `DocumentRepository` handling all document operations. The UI layer consists of reusable widgets for document upload, listing, and management, integrated into the existing entity detail screens (apartments, rooms, guests).
+The module integrates with Supabase Storage for file storage and Supabase Database for metadata management, following the existing architectural patterns established in the codebase. The design follows the repository pattern already implemented in the application, with a dedicated `DocumentRepository` handling all document operations. The UI layer consists of a main Document Manager screen with tree navigation, along with reusable widgets for document upload, listing, and management that can also be integrated into entity detail screens.
 
 ## Architecture
 
 ### High-Level Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        UI Layer                              │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
-│  │  Document    │  │  Document    │  │  Document    │      │
-│  │  Upload      │  │  List        │  │  Actions     │      │
-│  │  Widget      │  │  Widget      │  │  Widget      │      │
-│  └──────────────┘  └──────────────┘  └──────────────┘      │
-└─────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    Controller Layer                          │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │           DocumentController                         │   │
-│  │  - Manages document state                            │   │
-│  │  - Handles user interactions                         │   │
-│  │  - Coordinates with repository                       │   │
-│  └──────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                   Repository Layer                           │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │           DocumentRepository                         │   │
-│  │  - CRUD operations                                   │   │
-│  │  - Real-time subscriptions                           │   │
-│  │  - Data caching                                      │   │
-│  │  - Storage operations                                │   │
-│  └──────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    Supabase Layer                            │
-│  ┌──────────────┐              ┌──────────────┐            │
-│  │  Supabase    │              │  Supabase    │            │
-│  │  Storage     │              │  Database    │            │
-│  │  (Files)     │              │  (Metadata)  │            │
-│  └──────────────┘              └──────────────┘            │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                            UI Layer                                      │
+│  ┌──────────────────────────────────────────────────────────────────┐   │
+│  │              Document Manager Screen                             │   │
+│  │  ┌─────────────────┐         ┌──────────────────────────────┐   │   │
+│  │  │  Tree           │         │  Document Content Area       │   │   │
+│  │  │  Navigation     │         │  ┌────────────────────────┐  │   │   │
+│  │  │  - Apartments   │         │  │  Document List Widget  │  │   │   │
+│  │  │  - Rooms        │         │  │  - File icons          │  │   │   │
+│  │  │  - Guests       │         │  │  - Metadata display    │  │   │   │
+│  │  │                 │         │  │  - Action buttons      │  │   │   │
+│  │  └─────────────────┘         │  └────────────────────────┘  │   │   │
+│  │                               │  ┌────────────────────────┐  │   │   │
+│  │                               │  │  Upload Widget         │  │   │   │
+│  │                               │  └────────────────────────┘  │   │   │
+│  │                               └──────────────────────────────┘   │   │
+│  └──────────────────────────────────────────────────────────────────┘   │
+│                                                                           │
+│  Reusable Widgets:                                                       │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                  │
+│  │  Document    │  │  Document    │  │  Document    │                  │
+│  │  Upload      │  │  List        │  │  Actions     │                  │
+│  │  Widget      │  │  Widget      │  │  Widget      │                  │
+│  └──────────────┘  └──────────────┘  └──────────────┘                  │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Controller Layer                                 │
+│  ┌──────────────────────────────────────────────────────────────────┐   │
+│  │                    DocumentController                            │   │
+│  │  - Manages document state and tree navigation state             │   │
+│  │  - Handles user interactions (upload, move, delete, etc.)       │   │
+│  │  - Tracks selected entity folder                                │   │
+│  │  - Coordinates with repository                                  │   │
+│  └──────────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        Repository Layer                                  │
+│  ┌──────────────────────────────────────────────────────────────────┐   │
+│  │                    DocumentRepository                            │   │
+│  │  - CRUD operations (including move between entities)            │   │
+│  │  - Real-time subscriptions                                      │   │
+│  │  - Data caching                                                 │   │
+│  │  - Storage operations                                           │   │
+│  │  - Entity folder structure queries                              │   │
+│  └──────────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Supabase Layer                                   │
+│  ┌──────────────┐              ┌──────────────┐                         │
+│  │  Supabase    │              │  Supabase    │                         │
+│  │  Storage     │              │  Database    │                         │
+│  │  (Files)     │              │  (Metadata)  │                         │
+│  └──────────────┘              └──────────────┘                         │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Component Responsibilities
 
 **UI Layer:**
+- `DocumentManagerScreen`: Main screen with tree navigation and document content area
+- `TreeNavigationWidget`: Displays expandable branches for Apartments, Rooms, and Guests
 - `DocumentUploadWidget`: Handles file selection and upload initiation
 - `DocumentListWidget`: Displays documents with metadata and actions
-- `DocumentActionsWidget`: Provides rename, download, and delete actions
+- `DocumentActionsWidget`: Provides rename, download, delete, and move actions
 
 **Controller Layer:**
-- `DocumentController`: Manages document state, handles user interactions, and coordinates with the repository
+- `DocumentController`: Manages document state, tree navigation state, selected entity folder, handles user interactions, and coordinates with the repository
 
 **Repository Layer:**
-- `DocumentRepository`: Singleton repository managing all document operations, caching, and real-time updates
+- `DocumentRepository`: Singleton repository managing all document operations, caching, real-time updates, and entity folder queries
 
 **Supabase Layer:**
 - Storage: Stores actual document files in organized buckets
@@ -122,6 +143,19 @@ class DocumentRepository {
   Future<void> deleteDocument(String documentId);
   Future<Uint8List> downloadDocument(String documentId);
   
+  // Move operation
+  Future<Document> moveDocument({
+    required String documentId,
+    String? newApartmentId,
+    String? newRoomId,
+    String? newGuestId,
+  });
+  
+  // Entity folder queries
+  Future<Map<String, int>> getApartmentFolders();
+  Future<Map<String, int>> getRoomFolders();
+  Future<Map<String, int>> getGuestFolders();
+  
   // Validation
   bool validateFileSize(int fileSize);
   bool validateFileType(String fileType);
@@ -141,6 +175,16 @@ class DocumentController extends ChangeNotifier {
   bool get isLoading;
   String? get error;
   
+  // Tree navigation state
+  String? get selectedEntityType; // 'apartment', 'room', or 'guest'
+  String? get selectedEntityId;
+  Map<String, bool> get expandedBranches; // Track which branches are expanded
+  
+  // Entity folder data
+  Map<String, int> get apartmentFolders; // entityId -> document count
+  Map<String, int> get roomFolders;
+  Map<String, int> get guestFolders;
+  
   // Operations
   Future<void> uploadDocument(PlatformFile file, {
     String? apartmentId,
@@ -151,6 +195,18 @@ class DocumentController extends ChangeNotifier {
   Future<void> renameDocument(String documentId, String newName);
   Future<void> deleteDocument(String documentId);
   Future<void> downloadDocument(String documentId);
+  
+  Future<void> moveDocument({
+    required String documentId,
+    String? newApartmentId,
+    String? newRoomId,
+    String? newGuestId,
+  });
+  
+  // Tree navigation
+  void selectEntityFolder(String entityType, String entityId);
+  void toggleBranch(String branchName);
+  Future<void> loadEntityFolders();
   
   // Filtering
   void filterByEntity({
@@ -415,6 +471,86 @@ documents/
 *For any* document displayed in the list, the document should have view, download, and delete action options available.
 **Validates: Requirements 9.4**
 
+### Property 33: Branch expansion shows all entities
+
+*For any* entity type (apartment, room, or guest), when the branch is expanded, all entities of that type should be displayed as subfolders.
+**Validates: Requirements 11.4**
+
+### Property 34: Entity folder displays name and document count
+
+*For any* entity folder displayed in the tree, the folder should show the entity name and the count of documents associated with that entity.
+**Validates: Requirements 11.5**
+
+### Property 35: Folder selection filters documents correctly
+
+*For any* entity folder, when selected, the document list should display only documents associated with that specific entity.
+**Validates: Requirements 12.1**
+
+### Property 36: Document display includes all required fields
+
+*For any* document displayed in the entity folder view, the display should include filename, file type, uploaded date, and file size.
+**Validates: Requirements 12.2**
+
+### Property 37: Folder selection highlights in tree
+
+*For any* selected entity folder, the folder should be visually highlighted in the tree navigation.
+**Validates: Requirements 12.4**
+
+### Property 38: Folder selection updates document list
+
+*For any* two different entity folders, selecting one then the other should update the document list to show documents for the newly selected entity.
+**Validates: Requirements 12.5**
+
+### Property 39: Move dialog shows all entity folders
+
+*For any* document when move is initiated, the move dialog should display all available entity folders organized by branch (Apartments, Rooms, Guests).
+**Validates: Requirements 13.1**
+
+### Property 40: Move updates document association
+
+*For any* document and any valid destination entity, moving the document should update the document's entity association to the new entity.
+**Validates: Requirements 13.2**
+
+### Property 41: Move removes document from current view
+
+*For any* document in a folder view, when moved to a different entity, the document should be removed from the current folder view and the document count should be updated.
+**Validates: Requirements 13.3**
+
+### Property 42: Move broadcasts to all clients
+
+*For any* document move operation, all connected clients should receive a real-time update notification reflecting the change.
+**Validates: Requirements 13.4**
+
+### Property 43: Failed move preserves original location
+
+*For any* document where move fails, the document should remain associated with its original entity and visible in the original folder view.
+**Validates: Requirements 13.5**
+
+### Property 44: File type icons are displayed
+
+*For any* document with a recognized file type (PDF, JPG, PNG, Excel, Word), an appropriate icon should be displayed.
+**Validates: Requirements 14.1**
+
+### Property 45: Folder shows document count
+
+*For any* entity folder containing documents, the folder should display the count of documents it contains.
+**Validates: Requirements 14.2**
+
+### Property 46: Upload button appears when folder selected
+
+*For any* selected entity folder, an upload button should be displayed in the main content area.
+**Validates: Requirements 15.1**
+
+### Property 47: Upload associates with selected entity
+
+*For any* file uploaded while an entity folder is selected, the document should be associated with that selected entity.
+**Validates: Requirements 15.3**
+
+### Property 48: Upload appears immediately in current view
+
+*For any* document uploaded to the currently selected entity folder, the document should appear in the folder view immediately without manual refresh.
+**Validates: Requirements 15.4**
+
 ## Error Handling
 
 ### Upload Errors
@@ -479,11 +615,15 @@ Property-based tests will verify universal properties across many inputs using t
 1. **Upload Round-Trip** (Property 21): Generate random files, upload, download, verify content matches
 2. **Metadata Completeness** (Property 2): Generate random documents, verify all metadata fields present
 3. **Sort Order** (Property 7): Generate documents with random timestamps, verify sort order
-4. **Filtering** (Property 25): Generate documents for different entities, verify filtering correctness
+4. **Filtering** (Property 25, 35): Generate documents for different entities, verify filtering correctness
 5. **Validation** (Properties 3, 10, 27): Generate invalid inputs, verify rejection
-6. **Real-time Sync** (Properties 17-19): Simulate multiple clients, verify all receive updates
+6. **Real-time Sync** (Properties 17-19, 42): Simulate multiple clients, verify all receive updates
 7. **Cascade Deletion** (Property 26): Create entities with documents, delete entities, verify cleanup
 8. **Storage Calculation** (Property 28): Upload multiple documents, verify total storage calculation
+9. **Move Operations** (Properties 40, 41, 43): Generate random documents and entities, test move operations
+10. **Tree Navigation** (Properties 33, 34, 37, 38): Test branch expansion, folder display, and selection
+11. **Document Display** (Properties 36, 44, 45): Test document field display and icon rendering
+12. **Upload from Tree** (Properties 46, 47, 48): Test upload button state and document association
 
 ### Integration Testing
 
@@ -552,6 +692,26 @@ String generateEntityId();
 - Storage usage tracking
 - Comprehensive error handling
 - User feedback and messaging
+
+### Phase 6: Document Manager Screen and Tree Navigation
+- Create Document Manager main screen
+- Implement tree navigation widget with expandable branches
+- Add entity folder display with document counts
+- Implement folder selection and highlighting
+- Connect tree navigation to document list filtering
+
+### Phase 7: Move Operations
+- Add move document functionality to repository
+- Create move dialog UI with entity folder selection
+- Implement move operation with real-time updates
+- Add error handling for move failures
+- Update document counts after moves
+
+### Phase 8: Upload from Tree View
+- Add upload button to Document Manager screen
+- Implement upload with selected entity association
+- Update folder view immediately after upload
+- Handle upload button state based on folder selection
 
 ## Security Considerations
 

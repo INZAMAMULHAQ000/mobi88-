@@ -111,6 +111,27 @@ class RoomController extends ChangeNotifier {
     return _repository.getRoomById(roomId);
   }
 
+  /// Manually refresh data from the repository
+  Future<void> refresh() async {
+    try {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+
+      // The stream subscription will automatically update when new data arrives
+      // We just need to trigger a re-fetch from the repository
+      await _repository.refreshRooms();
+
+      _isLoading = false;
+      notifyListeners();
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   @override
   void dispose() {
     _subscription?.cancel();

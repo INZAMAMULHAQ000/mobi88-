@@ -214,20 +214,23 @@ class _MyApartmentsScreenState extends State<MyApartmentsScreen> {
             return const _EmptyApartmentsPlaceholder();
           }
 
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-            itemBuilder: (context, index) {
-              final apartment = apartments[index];
-              return _ApartmentCard(
-                apartment: apartment,
-                onEdit: () => _openEditApartmentSheet(apartment),
-                onDelete: () => _confirmDeleteApartment(apartment),
-                onTap: () => _openApartmentDetails(apartment),
-                onViewRooms: () => _navigateToRooms(apartment),
-              );
-            },
-            separatorBuilder: (context, index) => const SizedBox(height: 16),
-            itemCount: apartments.length,
+          return RefreshIndicator(
+            onRefresh: () => widget.controller.refresh(),
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+              itemBuilder: (context, index) {
+                final apartment = apartments[index];
+                return _ApartmentCard(
+                  apartment: apartment,
+                  onEdit: () => _openEditApartmentSheet(apartment),
+                  onDelete: () => _confirmDeleteApartment(apartment),
+                  onTap: () => _openApartmentDetails(apartment),
+                  onViewRooms: () => _navigateToRooms(apartment),
+                );
+              },
+              separatorBuilder: (context, index) => const SizedBox(height: 16),
+              itemCount: apartments.length,
+            ),
           );
         },
       ),

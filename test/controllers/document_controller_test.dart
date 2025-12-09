@@ -422,4 +422,323 @@ void main() {
       expect(controller.error, isNotNull);
     });
   });
+
+  group('DocumentController Tree Navigation State Management', () {
+    late DocumentController controller;
+
+    setUp(() {
+      controller = DocumentController();
+    });
+
+    tearDown(() {
+      controller.dispose();
+    });
+
+    test('Initial tree navigation state should be unselected with all branches collapsed', () {
+      // Assert
+      expect(controller.selectedEntityType, isNull);
+      expect(controller.selectedEntityId, isNull);
+      expect(controller.expandedBranches['apartments'], isFalse);
+      expect(controller.expandedBranches['rooms'], isFalse);
+      expect(controller.expandedBranches['guests'], isFalse);
+      expect(controller.apartmentFolders, isEmpty);
+      expect(controller.roomFolders, isEmpty);
+      expect(controller.guestFolders, isEmpty);
+    });
+
+    test('toggleBranch should expand a collapsed branch', () {
+      // Arrange
+      expect(controller.expandedBranches['apartments'], isFalse);
+
+      // Track notifications
+      var notified = false;
+      controller.addListener(() {
+        notified = true;
+      });
+
+      // Act
+      controller.toggleBranch('apartments');
+
+      // Assert
+      expect(controller.expandedBranches['apartments'], isTrue);
+      expect(notified, isTrue);
+    });
+
+    test('toggleBranch should collapse an expanded branch', () {
+      // Arrange
+      controller.toggleBranch('apartments'); // Expand first
+      expect(controller.expandedBranches['apartments'], isTrue);
+
+      // Track notifications
+      var notified = false;
+      controller.addListener(() {
+        notified = true;
+      });
+
+      // Act
+      controller.toggleBranch('apartments'); // Collapse
+
+      // Assert
+      expect(controller.expandedBranches['apartments'], isFalse);
+      expect(notified, isTrue);
+    });
+
+    test('toggleBranch should work independently for different branches', () {
+      // Act
+      controller.toggleBranch('apartments');
+      controller.toggleBranch('rooms');
+
+      // Assert
+      expect(controller.expandedBranches['apartments'], isTrue);
+      expect(controller.expandedBranches['rooms'], isTrue);
+      expect(controller.expandedBranches['guests'], isFalse);
+    });
+
+    test('toggleBranch should handle invalid branch names gracefully', () {
+      // Act & Assert - Should not throw
+      expect(() => controller.toggleBranch('invalid'), returnsNormally);
+    });
+
+    test('selectEntityFolder should set selected entity type and id', () {
+      // Arrange
+      const entityType = 'apartment';
+      const entityId = 'apt-123';
+
+      // Track notifications
+      var notified = false;
+      controller.addListener(() {
+        notified = true;
+      });
+
+      // Act
+      controller.selectEntityFolder(entityType, entityId);
+
+      // Assert
+      expect(controller.selectedEntityType, equals(entityType));
+      expect(controller.selectedEntityId, equals(entityId));
+      expect(notified, isTrue);
+    });
+
+    test('selectEntityFolder with apartment should filter by apartment', () {
+      // Arrange
+      const entityType = 'apartment';
+      const entityId = 'apt-123';
+
+      // Act
+      controller.selectEntityFolder(entityType, entityId);
+
+      // Assert
+      expect(controller.currentFilter['apartmentId'], equals(entityId));
+      expect(controller.currentFilter['roomId'], isNull);
+      expect(controller.currentFilter['guestId'], isNull);
+    });
+
+    test('selectEntityFolder with room should filter by room', () {
+      // Arrange
+      const entityType = 'room';
+      const entityId = 'room-456';
+
+      // Act
+      controller.selectEntityFolder(entityType, entityId);
+
+      // Assert
+      expect(controller.currentFilter['apartmentId'], isNull);
+      expect(controller.currentFilter['roomId'], equals(entityId));
+      expect(controller.currentFilter['guestId'], isNull);
+    });
+
+    test('selectEntityFolder with guest should filter by guest', () {
+      // Arrange
+      const entityType = 'guest';
+      const entityId = 'guest-789';
+
+      // Act
+      controller.selectEntityFolder(entityType, entityId);
+
+      // Assert
+      expect(controller.currentFilter['apartmentId'], isNull);
+      expect(controller.currentFilter['roomId'], isNull);
+      expect(controller.currentFilter['guestId'], equals(entityId));
+    });
+
+    test('selectEntityFolder with invalid type should clear filter', () {
+      // Arrange
+      controller.filterByEntity(apartmentId: 'apt-123');
+
+      // Act
+      controller.selectEntityFolder('invalid', 'some-id');
+
+      // Assert
+      expect(controller.currentFilter['apartmentId'], isNull);
+      expect(controller.currentFilter['roomId'], isNull);
+      expect(controller.currentFilter['guestId'], isNull);
+    });
+
+    test('selectEntityFolder should update selection when switching folders', () {
+      // Arrange
+      controller.selectEntityFolder('apartment', 'apt-123');
+
+      // Act
+      controller.selectEntityFolder('room', 'room-456');
+
+      // Assert
+      expect(controller.selectedEntityType, equals('room'));
+      expect(controller.selectedEntityId, equals('room-456'));
+      expect(controller.currentFilter['apartmentId'], isNull);
+      expect(controller.currentFilter['roomId'], equals('room-456'));
+    });
+
+    test('loadEntityFolders should set loading state', () async {
+      // Track state changes
+      final stateChanges = <bool>[];
+      controller.addListener(() {
+        stateChanges.add(controller.isLoading);
+      });
+
+      // Act
+      try {
+        await controller.loadEntityFolders();
+      } catch (e) {
+        // Expected to fail without Supabase
+      }
+
+      // Assert - Should have set loading to true
+      expect(stateChanges, contains(true));
+    });
+
+    test('loadEntityFolders should set error state on failure', () async {
+      // Act
+      try {
+        await controller.loadEntityFolders();
+        fail('Should have thrown an exception');
+      } catch (e) {
+        // Expected
+      }
+
+      // Assert
+      expect(controller.error, isNotNull);
+      expect(controller.isLoading, isFalse);
+    });
+
+    test('loadEntityFolders should clear error on start', () async {
+      // Arrange - Set an error first
+      try {
+        await controller.uploadDocument(
+          fileBytes: Uint8List.fromList([1, 2, 3]),
+          fileName: 'test.pdf',
+          fileType: 'pdf',
+        );
+      } catch (e) {
+        // Expected
+      }
+      expect(controller.error, isNotNull);
+
+      // Track error state
+      String? errorAtStart;
+      var firstNotification = true;
+      controller.addListener(() {
+        if (firstNotification) {
+          errorAtStart = controller.error;
+          firstNotification = false;
+        }
+      });
+
+      // Act
+      try {
+        await controller.loadEntityFolders();
+      } catch (e) {
+        // Expected
+      }
+
+      // Assert - Error should have been cleared at start
+      expect(errorAtStart, isNull);
+    });
+
+    test('expandedBranches should return unmodifiable map', () {
+      // Act
+      final branches = controller.expandedBranches;
+
+      // Assert - Should not be able to modify
+      expect(() => branches['apartments'] = true, throwsUnsupportedError);
+    });
+
+    test('apartmentFolders should return unmodifiable map', () {
+      // Act
+      final folders = controller.apartmentFolders;
+
+      // Assert - Should not be able to modify
+      expect(() => folders['apt-123'] = 5, throwsUnsupportedError);
+    });
+
+    test('roomFolders should return unmodifiable map', () {
+      // Act
+      final folders = controller.roomFolders;
+
+      // Assert - Should not be able to modify
+      expect(() => folders['room-456'] = 3, throwsUnsupportedError);
+    });
+
+    test('guestFolders should return unmodifiable map', () {
+      // Act
+      final folders = controller.guestFolders;
+
+      // Assert - Should not be able to modify
+      expect(() => folders['guest-789'] = 2, throwsUnsupportedError);
+    });
+
+    test('tree navigation state should persist across filter operations', () {
+      // Arrange
+      controller.selectEntityFolder('apartment', 'apt-123');
+      controller.toggleBranch('apartments');
+
+      // Act - Perform other operations
+      controller.filterByEntity(roomId: 'room-456');
+
+      // Assert - Tree state should still be set (even though filter changed)
+      expect(controller.selectedEntityType, equals('apartment'));
+      expect(controller.selectedEntityId, equals('apt-123'));
+      expect(controller.expandedBranches['apartments'], isTrue);
+    });
+
+    test('multiple branch toggles should work correctly', () {
+      // Act
+      controller.toggleBranch('apartments');
+      controller.toggleBranch('rooms');
+      controller.toggleBranch('guests');
+      controller.toggleBranch('apartments'); // Toggle back
+
+      // Assert
+      expect(controller.expandedBranches['apartments'], isFalse);
+      expect(controller.expandedBranches['rooms'], isTrue);
+      expect(controller.expandedBranches['guests'], isTrue);
+    });
+
+    test('selectEntityFolder should notify listeners', () {
+      // Arrange
+      var notificationCount = 0;
+      controller.addListener(() {
+        notificationCount++;
+      });
+
+      // Act
+      controller.selectEntityFolder('apartment', 'apt-123');
+
+      // Assert - Should notify at least once
+      expect(notificationCount, greaterThan(0));
+    });
+
+    test('toggleBranch should notify listeners', () {
+      // Arrange
+      var notificationCount = 0;
+      controller.addListener(() {
+        notificationCount++;
+      });
+
+      // Act
+      controller.toggleBranch('apartments');
+
+      // Assert
+      expect(notificationCount, equals(1));
+    });
+  });
 }

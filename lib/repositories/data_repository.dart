@@ -503,6 +503,81 @@ class DataRepository {
     }
   }
 
+  /// Manually refresh apartments data from the database
+  Future<void> refreshApartments() async {
+    if (_client == null) {
+      throw Exception('Supabase not initialized');
+    }
+
+    try {
+      final apartmentsResponse = await _client!
+          .from('apartments')
+          .select()
+          .order('name')
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => throw TimeoutException(
+                'Failed to connect to Supabase. Please check your internet connection.'),
+          );
+
+      _apartments = (apartmentsResponse as List)
+          .map((json) => Apartment.fromJson(json))
+          .toList();
+      _apartmentsController.add(_apartments);
+    } catch (e) {
+      print('Error refreshing apartments: $e');
+      rethrow;
+    }
+  }
+
+  /// Manually refresh rooms data from the database
+  Future<void> refreshRooms() async {
+    if (_client == null) {
+      throw Exception('Supabase not initialized');
+    }
+
+    try {
+      final roomsResponse = await _client!
+          .from('rooms')
+          .select()
+          .order('name')
+          .timeout(const Duration(seconds: 10));
+
+      _rooms =
+          (roomsResponse as List).map((json) => Room.fromJson(json)).toList();
+      _roomsController.add(_rooms);
+    } catch (e) {
+      print('Error refreshing rooms: $e');
+      rethrow;
+    }
+  }
+
+  /// Manually refresh guests data from the database
+  Future<void> refreshGuests() async {
+    if (_client == null) {
+      throw Exception('Supabase not initialized');
+    }
+
+    try {
+      final guestsResponse = await _client!
+          .from('guests')
+          .select('''
+            *,
+            guest_documents(*),
+            guest_payments(*)
+          ''')
+          .order('full_name')
+          .timeout(const Duration(seconds: 10));
+
+      _guests =
+          (guestsResponse as List).map((json) => Guest.fromJson(json)).toList();
+      _guestsController.add(_guests);
+    } catch (e) {
+      print('Error refreshing guests: $e');
+      rethrow;
+    }
+  }
+
   /// Dispose of resources
   void dispose() {
     _apartmentsSubscription?.unsubscribe();

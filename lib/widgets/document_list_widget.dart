@@ -16,6 +16,7 @@ class DocumentListWidget extends StatelessWidget {
   final String emptyMessage;
 
   /// Get icon for file type
+  /// Returns appropriate icon for each supported file type
   IconData _getFileTypeIcon(DocumentFileType fileType) {
     switch (fileType) {
       case DocumentFileType.pdf:
@@ -180,18 +181,21 @@ class _DocumentListItem extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              // File type icon
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  icon,
-                  color: iconColor,
-                  size: 28,
+              // File type icon with tooltip
+              Tooltip(
+                message: document.fileType.label,
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: iconColor,
+                    size: 28,
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
