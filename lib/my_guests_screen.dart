@@ -1,293 +1,55 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_config.dart';
 import 'models/guest.dart';
 import 'repositories/data_repository.dart';
 import 'controllers/document_controller.dart' as doc_mgr;
 import 'widgets/entity_document_section.dart';
 
-abstract class GuestsRepository {
-  const GuestsRepository();
-
-  static GuestsRepository get instance =>
-      SupabaseGuestsRepository(SupabaseConfig.client!);
-
-  Future<List<Guest>> fetchGuests();
-  Future<void> createGuest(Guest guest);
-  Future<void> updateGuest(Guest guest);
-  Future<void> deleteGuest(String id);
-
-  /// Subscribe to realtime changes
-  Stream<List<Guest>> subscribeToGuests();
-}
-
-class SupabaseGuestsRepository implements GuestsRepository {
-  SupabaseGuestsRepository(this._client);
-
-  final SupabaseClient _client;
-  static const String _tableName = 'guests';
-  static const String _documentsTableName = 'guest_documents';
-  static const String _paymentsTableName = 'guest_payments';
-
-  @override
-  Future<List<Guest>> fetchGuests() async {
-    final response = await _client.from(_tableName).select().order('full_name');
-
-    final guests = <Guest>[];
-    for (final json in response as List) {
-      final guest = await _fromJson(json);
-      if (guest != null) guests.add(guest);
-    }
-    return guests;
-  }
-
-  @override
-  Future<void> createGuest(Guest guest) async {
-    await _client.from(_tableName).insert(_toJson(guest));
-
-    // Insert documents
-    if (guest.documents.isNotEmpty) {
-      await _client.from(_documentsTableName).insert(
-            guest.documents
-                .map((doc) => _documentToJson(doc, guest.id))
-                .toList(),
-          );
-    }
-
-    // Insert payments
-    if (guest.payments.isNotEmpty) {
-      await _client.from(_paymentsTableName).insert(
-            guest.payments
-                .map((payment) => _paymentToJson(payment, guest.id))
-                .toList(),
-          );
-    }
-  }
-
-  @override
-  Future<void> updateGuest(Guest guest) async {
-    await _client.from(_tableName).update(_toJson(guest)).eq('id', guest.id);
-
-    // Delete and recreate documents (simpler than updating)
-    await _client.from(_documentsTableName).delete().eq('guest_id', guest.id);
-    if (guest.documents.isNotEmpty) {
-      await _client.from(_documentsTableName).insert(
-            guest.documents
-                .map((doc) => _documentToJson(doc, guest.id))
-                .toList(),
-          );
-    }
-
-    // Delete and recreate payments
-    await _client.from(_paymentsTableName).delete().eq('guest_id', guest.id);
-    if (guest.payments.isNotEmpty) {
-      await _client.from(_paymentsTableName).insert(
-            guest.payments
-                .map((payment) => _paymentToJson(payment, guest.id))
-                .toList(),
-          );
-    }
-  }
-
-  @override
-  Future<void> deleteGuest(String id) async {
-    // Delete related documents and payments first
-    await _client.from(_documentsTableName).delete().eq('guest_id', id);
-    await _client.from(_paymentsTableName).delete().eq('guest_id', id);
-    await _client.from(_tableName).delete().eq('id', id);
-  }
-
-  @override
-  Stream<List<Guest>> subscribeToGuests() {
-    return _client
-        .from(_tableName)
-        .stream(primaryKey: ['id'])
-        .order('full_name')
-        .asyncMap((data) async {
-          final guests = <Guest>[];
-          for (final json in data) {
-            final guest = await _fromJson(json);
-            if (guest != null) guests.add(guest);
-          }
-          return guests;
-        });
-  }
-
-  Map<String, dynamic> _toJson(Guest guest) {
-    return {
-      'id': guest.id,
-      'full_name': guest.fullName,
-      'apartment_id': guest.apartmentId,
-      'room_id': guest.roomId,
-      'phone_number': guest.phoneNumber,
-      'email': guest.email,
-      'contract_start': guest.contractStart.toIso8601String(),
-      'contract_end': guest.contractEnd.toIso8601String(),
-      'monthly_rent': guest.monthlyRent,
-      'security_deposit': guest.securityDeposit,
-      'notes': guest.notes,
-    };
-  }
-
-  Map<String, dynamic> _documentToJson(GuestDocument doc, String guestId) {
-    return {
-      'id': doc.id,
-      'guest_id': guestId,
-      'title': doc.title,
-      'uploaded_at': doc.uploadedAt.toIso8601String(),
-      'file_name': doc.fileName,
-      'file_extension': doc.fileExtension,
-      'file_size': doc.fileSize,
-      'note': doc.note,
-    };
-  }
-
-  Map<String, dynamic> _paymentToJson(PaymentRecord payment, String guestId) {
-    return {
-      'id': payment.id,
-      'guest_id': guestId,
-      'amount': payment.amount,
-      'paid_at': payment.paidAt.toIso8601String(),
-      'method': payment.method,
-      'reference': payment.reference,
-    };
-  }
-
-  Future<Guest?> _fromJson(Map<String, dynamic> json) async {
-    try {
-      final guestId = json['id'] as String;
-
-      // Fetch documents
-      final docsResponse = await _client
-          .from(_documentsTableName)
-          .select()
-          .eq('guest_id', guestId);
-      final documents = (docsResponse as List)
-          .map((doc) => _documentFromJson(doc))
-          .whereType<GuestDocument>()
-          .toList();
-
-      // Fetch payments
-      final paymentsResponse = await _client
-          .from(_paymentsTableName)
-          .select()
-          .eq('guest_id', guestId);
-      final payments = (paymentsResponse as List)
-          .map((payment) => _paymentFromJson(payment))
-          .whereType<PaymentRecord>()
-          .toList();
-
-      return Guest(
-        id: guestId,
-        fullName: (json['full_name'] as String?) ?? 'Unknown',
-        apartment: (json['apartment'] as String?) ?? 'Unknown',
-        apartmentId: json['apartment_id'] as String?,
-        roomId: json['room_id'] as String?,
-        phoneNumber: (json['phone_number'] as String?) ?? '',
-        email: json['email'] as String?,
-        contractStart: DateTime.parse(json['contract_start'] as String),
-        contractEnd: DateTime.parse(json['contract_end'] as String),
-        monthlyRent: (json['monthly_rent'] as num?)?.toDouble() ?? 0,
-        securityDeposit: (json['security_deposit'] as num?)?.toDouble() ?? 0,
-        documents: documents,
-        payments: payments,
-        notes: json['notes'] as String?,
-      );
-    } catch (e) {
-      debugPrint('Error parsing guest: $e');
-      return null;
-    }
-  }
-
-  GuestDocument? _documentFromJson(Map<String, dynamic> json) {
-    try {
-      return GuestDocument(
-        id: json['id'] as String,
-        title: (json['title'] as String?) ?? 'Untitled',
-        uploadedAt: DateTime.parse(json['uploaded_at'] as String),
-        fileName: (json['file_name'] as String?) ?? 'unknown',
-        fileExtension: (json['file_extension'] as String?) ?? 'txt',
-        fileSize: (json['file_size'] as num?)?.toInt() ?? 0,
-        note: json['note'] as String?,
-      );
-    } catch (e) {
-      debugPrint('Error parsing document: $e');
-      return null;
-    }
-  }
-
-  PaymentRecord? _paymentFromJson(Map<String, dynamic> json) {
-    try {
-      return PaymentRecord(
-        id: json['id'] as String,
-        guestId: json['guest_id'] as String,
-        amount: (json['amount'] as num?)?.toDouble() ?? 0,
-        paidAt: DateTime.parse(json['paid_at'] as String),
-        method: (json['method'] as String?) ?? 'Unknown',
-        reference: json['reference'] as String?,
-      );
-    } catch (e) {
-      debugPrint('Error parsing payment: $e');
-      return null;
-    }
-  }
-}
+// Removed GuestsRepository abstraction and SupabaseGuestsRepository class
+// All guest operations now go through DataRepository which uses efficient single queries with joins
 
 class MyGuestsController extends ChangeNotifier {
-  MyGuestsController({List<Guest>? seed, GuestsRepository? repository})
-      : _repository = repository ?? GuestsRepository.instance {
-    _guests = List.of(seed ?? const []);
+  MyGuestsController({DataRepository? repository})
+      : _repository = repository ?? DataRepository() {
+    // Immediately provide cached data from DataRepository
+    _guests = List.of(_repository.guests);
     _init();
   }
 
-  final GuestsRepository _repository;
-  late final List<Guest> _guests;
+  final DataRepository _repository;
+  late List<Guest> _guests;
   StreamSubscription<List<Guest>>? _subscription;
 
   List<Guest> get guests => List.unmodifiable(_guests);
 
-  Future<void> _init() async {
-    try {
-      // Initial fetch
-      final fetched = await _repository.fetchGuests();
-      _guests
-        ..clear()
-        ..addAll(fetched);
-      notifyListeners();
-
-      // Subscribe to realtime updates
-      _subscription = _repository.subscribeToGuests().listen(
-        (guests) {
-          _guests
-            ..clear()
-            ..addAll(guests);
-          notifyListeners();
-        },
-        onError: (error) {
-          debugPrint('Realtime subscription error: $error');
-        },
-      );
-    } catch (error, stackTrace) {
-      debugPrint('Failed to load guests from repository: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
+  void _init() {
+    // Subscribe to DataRepository's guest stream for real-time updates
+    _subscription = _repository.guestsStream.listen(
+      (guests) {
+        _guests = List.of(guests);
+        notifyListeners();
+      },
+      onError: (error) {
+        debugPrint('Guest stream error: $error');
+      },
+    );
   }
 
   Future<void> addGuest(Guest guest) async {
     await _repository.createGuest(guest);
-    // Realtime subscription will update the list automatically
+    // DataRepository's real-time subscription will update the cache and stream automatically
   }
 
   Future<void> updateGuest(String id, Guest updatedGuest) async {
     await _repository.updateGuest(updatedGuest);
-    // Realtime subscription will update the list automatically
+    // DataRepository's real-time subscription will update the cache and stream automatically
   }
 
   Future<void> removeGuest(String id) async {
     await _repository.deleteGuest(id);
-    // Realtime subscription will update the list automatically
+    // DataRepository's real-time subscription will update the cache and stream automatically
   }
 
   Guest? guestById(String id) {
@@ -297,6 +59,17 @@ class MyGuestsController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Manually refresh data from the repository
+  Future<void> refresh() async {
+    try {
+      await _repository.refreshGuests();
+      // The stream subscription will automatically update when new data arrives
+    } catch (error) {
+      debugPrint('Failed to refresh guests: $error');
+      rethrow;
+    }
   }
 
   Future<void> addDocument(String guestId, GuestDocument document) async {
@@ -688,20 +461,23 @@ class _MyGuestsScreenState extends State<MyGuestsScreen> {
                         hasFilters: hasActiveFilters,
                         onClearFilters: _clearFilters,
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-                        itemCount: filteredGuests.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(height: 16),
-                        itemBuilder: (context, index) {
-                          final guest = filteredGuests[index];
-                          return _GuestCard(
-                            guest: guest,
-                            onTap: () => _openGuestDetails(guest),
-                            onEdit: () => _openEditGuestSheet(guest),
-                            onDelete: () => _confirmDeleteGuest(guest),
-                          );
-                        },
+                    : RefreshIndicator(
+                        onRefresh: () => widget.controller.refresh(),
+                        child: ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+                          itemCount: filteredGuests.length,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 16),
+                          itemBuilder: (context, index) {
+                            final guest = filteredGuests[index];
+                            return _GuestCard(
+                              guest: guest,
+                              onTap: () => _openGuestDetails(guest),
+                              onEdit: () => _openEditGuestSheet(guest),
+                              onDelete: () => _confirmDeleteGuest(guest),
+                            );
+                          },
+                        ),
                       ),
               ),
             ],

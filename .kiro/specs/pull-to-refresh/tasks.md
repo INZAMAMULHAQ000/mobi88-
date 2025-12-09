@@ -120,12 +120,16 @@
   - Handle filtered views (rooms by apartment) correctly
   - _Requirements: 1.1, 1.2, 3.1, 3.2, 3.3, 6.1, 6.2_
 
-- [-] 8.1 Write property test for rooms screen pull-to-refresh
+- [ ] 8.1 Write property test for rooms screen pull-to-refresh
+
 
   - **Property 1: Pull-to-refresh triggers data reload**
   - **Validates: Requirements 1.1, 3.1**
 
-- [ ] 9. Integrate RefreshIndicator in MyGuestsScreen
+- [-] 9. Integrate RefreshIndicator in MyGuestsScreen
+
+
+
   - Wrap ListView with RefreshIndicator widget
   - Connect onRefresh callback to controller.refresh()
   - Ensure empty state does not show RefreshIndicator
@@ -133,6 +137,8 @@
   - _Requirements: 1.1, 1.2, 4.1, 4.2, 4.3, 6.1, 6.2_
 
 - [ ] 9.1 Write property test for guests screen pull-to-refresh
+
+
   - **Property 1: Pull-to-refresh triggers data reload**
   - **Validates: Requirements 1.1, 4.1**
 
