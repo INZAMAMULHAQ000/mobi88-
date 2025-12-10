@@ -1,8 +1,10 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'controllers/document_controller.dart';
 import 'widgets/document_list_widget.dart';
 import 'widgets/document_upload_widget.dart';
 import 'widgets/tree_navigation_widget.dart';
+import 'widgets/breadcrumb_bar.dart';
 
 /// Document Manager main screen with tree navigation and content area
 /// 
@@ -19,6 +21,7 @@ class DocumentManagerScreen extends StatefulWidget {
 
 class _DocumentManagerScreenState extends State<DocumentManagerScreen> {
   late final DocumentController _controller;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
@@ -38,6 +41,18 @@ class _DocumentManagerScreenState extends State<DocumentManagerScreen> {
     super.dispose();
   }
 
+  /// Open the navigation drawer
+  /// **Requirements: 1.2**
+  void _openDrawer() {
+    _scaffoldKey.currentState?.openDrawer();
+  }
+
+  /// Close the navigation drawer
+  /// **Requirements: 1.3**
+  void _closeDrawer() {
+    _scaffoldKey.currentState?.closeDrawer();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -45,16 +60,42 @@ class _DocumentManagerScreenState extends State<DocumentManagerScreen> {
     final isWideScreen = size.width >= 800;
 
     return Scaffold(
+      key: _scaffoldKey,
       appBar: AppBar(
         title: const Text('Document Manager'),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-          tooltip: 'Back to home',
-        ),
+        leading: isWideScreen
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.of(context).pop(),
+                tooltip: 'Back to home',
+              )
+            : IconButton(
+                icon: const Icon(Icons.menu),
+                onPressed: _openDrawer,
+                tooltip: 'Open navigation menu',
+              ),
+        actions: [
+          if (!isWideScreen)
+            IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => Navigator.of(context).pop(),
+              tooltip: 'Back to home',
+            ),
+        ],
       ),
+      // Drawer for small screens only
+      // **Requirements: 1.1, 1.2, 3.1, 3.2**
+      drawer: !isWideScreen
+          ? Drawer(
+              width: min(size.width * 0.85, 300),
+              child: TreeNavigationWidget(
+                controller: _controller,
+                onEntitySelected: _closeDrawer,
+              ),
+            )
+          : null,
       body: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
@@ -64,12 +105,12 @@ class _DocumentManagerScreenState extends State<DocumentManagerScreen> {
               _controller.roomFolders.isNotEmpty ||
               _controller.guestFolders.isNotEmpty;
 
-          if (!hasDocuments && !_controller.isLoading) {
-            return _EmptyStateView(theme: theme);
-          }
-
           if (isWideScreen) {
             // Two-column layout for wide screens
+            if (!hasDocuments && !_controller.isLoading) {
+              return _EmptyStateView(theme: theme);
+            }
+            
             return Row(
               children: [
                 // Tree navigation (left column)
@@ -90,10 +131,14 @@ class _DocumentManagerScreenState extends State<DocumentManagerScreen> {
               ],
             );
           } else {
-            // Single column layout for narrow screens
-            // For now, just show the content area
-            // Tree navigation will be added in a future task
-            return _ContentArea(controller: _controller);
+            // Single column layout for narrow screens with drawer navigation
+            // Always show content area with breadcrumb on small screens
+            // **Requirements: 2.1, 2.4, 2.5**
+            return _ContentArea(
+              controller: _controller,
+              onBreadcrumbTap: _openDrawer,
+              showEmptyState: !hasDocuments && !_controller.isLoading,
+            );
           }
         },
       ),
@@ -169,9 +214,15 @@ class _EmptyStateView extends StatelessWidget {
 
 /// Content area showing documents
 class _ContentArea extends StatelessWidget {
-  const _ContentArea({required this.controller});
+  const _ContentArea({
+    required this.controller,
+    this.onBreadcrumbTap,
+    this.showEmptyState = false,
+  });
 
   final DocumentController controller;
+  final VoidCallback? onBreadcrumbTap;
+  final bool showEmptyState;
 
   void _showUploadDialog(BuildContext context) {
     showDialog(
@@ -214,12 +265,21 @@ class _ContentArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final isWideScreen = size.width >= 800;
     final hasSelectedFolder = controller.selectedEntityId != null;
     final hasDocuments = controller.documents.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Breadcrumb bar for small screens only
+        // **Requirements: 2.1, 2.2, 2.3, 2.4, 2.5**
+        if (!isWideScreen && onBreadcrumbTap != null)
+          BreadcrumbBar(
+            controller: controller,
+            onTap: onBreadcrumbTap!,
+          ),
         // Header
         Container(
           padding: const EdgeInsets.all(16),
@@ -266,17 +326,19 @@ class _ContentArea extends StatelessWidget {
         ),
         // Document list or empty state
         Expanded(
-          child: hasSelectedFolder && !hasDocuments && !controller.isLoading
-              ? _EntityFolderEmptyState(
-                  entityType: controller.selectedEntityType ?? '',
-                  onUpload: () => _showUploadDialog(context),
-                )
-              : DocumentListWidget(
-                  controller: controller,
-                  emptyMessage: hasSelectedFolder
-                      ? 'No documents for this ${controller.selectedEntityType}'
-                      : 'No documents available',
-                ),
+          child: showEmptyState
+              ? _EmptyStateView(theme: theme)
+              : hasSelectedFolder && !hasDocuments && !controller.isLoading
+                  ? _EntityFolderEmptyState(
+                      entityType: controller.selectedEntityType ?? '',
+                      onUpload: () => _showUploadDialog(context),
+                    )
+                  : DocumentListWidget(
+                      controller: controller,
+                      emptyMessage: hasSelectedFolder
+                          ? 'No documents for this ${controller.selectedEntityType}'
+                          : 'No documents available',
+                    ),
         ),
       ],
     );

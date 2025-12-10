@@ -15,9 +15,11 @@ class TreeNavigationWidget extends StatefulWidget {
   const TreeNavigationWidget({
     super.key,
     required this.controller,
+    this.onEntitySelected,
   });
 
   final DocumentController controller;
+  final VoidCallback? onEntitySelected;
 
   @override
   State<TreeNavigationWidget> createState() => _TreeNavigationWidgetState();
@@ -133,7 +135,10 @@ class _TreeNavigationWidgetState extends State<TreeNavigationWidget> {
               name: apartment.name,
               documentCount: documentCount,
               isSelected: isSelected,
-              onTap: () => widget.controller.selectEntityFolder('apartment', apartment.id),
+              onTap: () {
+                widget.controller.selectEntityFolder('apartment', apartment.id);
+                widget.onEntitySelected?.call();
+              },
             );
           }).toList(),
         );
@@ -179,7 +184,10 @@ class _TreeNavigationWidgetState extends State<TreeNavigationWidget> {
               name: room.name,
               documentCount: documentCount,
               isSelected: isSelected,
-              onTap: () => widget.controller.selectEntityFolder('room', room.id),
+              onTap: () {
+                widget.controller.selectEntityFolder('room', room.id);
+                widget.onEntitySelected?.call();
+              },
             );
           }).toList(),
         );
@@ -225,7 +233,10 @@ class _TreeNavigationWidgetState extends State<TreeNavigationWidget> {
               name: guest.fullName,
               documentCount: documentCount,
               isSelected: isSelected,
-              onTap: () => widget.controller.selectEntityFolder('guest', guest.id),
+              onTap: () {
+                widget.controller.selectEntityFolder('guest', guest.id);
+                widget.onEntitySelected?.call();
+              },
             );
           }).toList(),
         );

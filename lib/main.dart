@@ -72,6 +72,8 @@ class _ManagementDashboardState extends State<ManagementDashboard> {
     super.initState();
 
     // Initialize controllers that use real-time data from Supabase
+    // Note: DataRepository.initialize() is called in main() before runApp(),
+    // so controllers can immediately access cached data upon creation
     _apartmentsController = ApartmentController();
     _roomsController = RoomController();
     _guestsController = MyGuestsController();
